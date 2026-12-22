@@ -114,7 +114,7 @@ namespace BatteryWidget
             sb.AppendLine($".NET {Environment.Version} · {Environment.OSVersion}{(res.Deep ? " · deep scan" : "")} · admin: {(Native.IsAdmin ? "yes" : "no")}");
             sb.AppendLine().AppendLine("Sources");
             foreach (var s in res.Sources)
-                sb.AppendLine($"  [{(s.Status == "ok" ? "ok " : s.Status == "error" ? "!! " : "-- ")}] {s.Label}: {s.Online} online, {s.Count} total{(s.Error ?? s.Note) is string x && x != "" ? " – " + x : ""}  ({s.Ms} ms)");
+                sb.AppendLine($"  [{(s.Status == "ok" ? "ok " : s.Status == "error" ? "!! " : "-- ")}] {s.Label}: {s.Online} online, {s.Count} total{((s.Error ?? s.Note) is string x && x != "" ? " – " + x : "")}  ({s.Ms} ms)");
             sb.AppendLine().AppendLine("Devices with battery");
             foreach (var r in res.Readings)
                 sb.AppendLine($"  {r.Name,-32} {r.Kind,-10} {(r.Percent == null ? "—" : (r.Approx ? "~" : "") + r.Percent + "%"),5} {(r.Charging ? "charging " : "")}{(r.Online ? "" : "offline ")}[{r.Source}] {r.Detail}");
