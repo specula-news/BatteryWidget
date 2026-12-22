@@ -516,7 +516,7 @@ namespace BatteryWidget
             var cands = new List<string> { Path.Combine(Cfg.AppDir, "headsetcontrol.exe"), Path.Combine(ToolsDir, "headsetcontrol.exe"),
                 Path.Combine(Cfg.RoamingDir, "tools", "headsetcontrol.exe") };
             foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
-                if (p.Length > 0) cands.Add(Path.Combine(p.Trim(), "headsetcontrol.exe"));
+                if (p.Length > 0) cands.Add(Path.Combine(p.Trim(' ', '"'), "headsetcontrol.exe"));
             return cands.FirstOrDefault(File.Exists);
         }
 

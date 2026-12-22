@@ -151,6 +151,8 @@ namespace BatteryWidget
             var live = readings.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.First());
             foreach (var r in readings)
             {
+                var was = known.TryGetValue(r.Key, out var k0) ? k0 as Dictionary<string, object> : null;
+                if (r.Online && r.Percent.HasValue && Cfg.S(was, "name") == r.Name && Cfg.S(was, "kind") == r.Kind && Cfg.N(was, "percent") == r.Percent) continue;   // nothing new to save
                 if (r.Online && r.Percent.HasValue)
                     known[r.Key] = new Dictionary<string, object> { { "name", r.Name }, { "kind", r.Kind }, { "percent", r.Percent.Value }, { "ts", DateTimeOffset.UtcNow.ToUnixTimeSeconds() } };
                 else if (!known.ContainsKey(r.Key))

@@ -106,7 +106,7 @@ namespace BatteryWidget
             {
                 var m = (DeskNative.MSLL)Marshal.PtrToStructure(lParam, typeof(DeskNative.MSLL));
                 int msg = wParam.ToInt32();
-                var target = _captured ?? _behind.FirstOrDefault(w => w.Visible && w.ScreenVisual.Contains(m.pt.X, m.pt.Y));
+                var target = _captured ?? _behind.FirstOrDefault(w => w.IsHandleCreated && w.Visible && w.ScreenVisual.Contains(m.pt.X, m.pt.Y));
                 if (target != null && (_captured != null || DesktopUnder(m.pt)))
                 {
                     if (msg == 0x200 && _captured == null) { target.BeginInvoke((Action)(() => target.HookMouse("move", MouseButtons.None, m.pt))); return CallNextHookEx(code, wParam, lParam); }
@@ -158,7 +158,7 @@ namespace BatteryWidget
             string f = FilePath();
             if (f == null) { _file = null; return; }
             var stamp = File.GetLastWriteTimeUtc(f);
-            if (f == _file && stamp == _stamp && _img != null) return;
+            if (f == _file && stamp == _stamp && _img != null && _img.Size == Screen.PrimaryScreen.Bounds.Size) return;
             _file = f; _stamp = stamp;
             try
             {

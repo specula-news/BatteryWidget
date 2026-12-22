@@ -139,13 +139,14 @@ namespace BatteryWidget
                 var sb = new StringBuilder(256);
                 Native.GetClassName(h, sb, 256);
                 if (ShellClasses.Contains(sb.ToString())) return false;
-                uint pid; Native.GetWindowThreadProcessId(h, out pid);
-                try { if (ShellExes.Contains(Process.GetProcessById((int)pid).ProcessName)) return false; } catch { }
                 var r = WindowRect(h);
                 if (r == null) return false;
                 var scr = System.Windows.Forms.Screen.FromRectangle(r.Value);
-                if (scr != System.Windows.Forms.Screen.PrimaryScreen) return false;
-                return r.Value.Left <= scr.Bounds.Left && r.Value.Top <= scr.Bounds.Top && r.Value.Right >= scr.Bounds.Right && r.Value.Bottom >= scr.Bounds.Bottom;
+                if (!scr.Primary) return false;
+                if (r.Value.Left > scr.Bounds.Left || r.Value.Top > scr.Bounds.Top || r.Value.Right < scr.Bounds.Right || r.Value.Bottom < scr.Bounds.Bottom) return false;
+                uint pid; Native.GetWindowThreadProcessId(h, out pid);
+                try { using (var p = Process.GetProcessById((int)pid)) if (ShellExes.Contains(p.ProcessName)) return false; } catch { }     // last: this one is slow
+                return true;
             }
             catch { return false; }
         }
@@ -244,7 +245,7 @@ namespace BatteryWidget
 
         public static void TaskDelete(string name) { try { Schtasks($"/Delete /TN \"{name}\" /F"); } catch { } }
 
-        public static bool AutostartOn(string name) => TaskGet(name) != null || RunKeyGet(name) != null;
+        public static bool AutostartOn(string name) => RunKeyGet(name) != null || TaskGet(name) != null;      // the registry first: asking for the task starts a program
 
         public static void SetAutostart(string name, bool on)
         {

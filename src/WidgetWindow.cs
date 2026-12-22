@@ -233,7 +233,7 @@ namespace BatteryWidget
             if (Native.OnWindows) Native.SetWindowPos(Handle, IntPtr.Zero, wx, wy, _size.Width, _size.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             else SetBounds(x, y, _size.Width, _size.Height);
             if (moved && (Blend || WallpaperMode)) { Render(); return; }      // what's behind it changed
-            if (!OwnPaint) PushLayered();
+            if (moved && !OwnPaint) PushLayered();                             // not moved: Render has just shown it
         }
 
         void ApplyBounds() => MoveWindow(_x, _y);
@@ -267,6 +267,7 @@ namespace BatteryWidget
                     Native.SetWindowLong(Handle, Native.GWL_STYLE, (st & ~Native.WS_POPUP) | Native.WS_CHILD);
                     Native.SetParent(Handle, _layer);
                     Desk.Track(this, true);
+                    _tick.Start();
                     Later(400, () => { if (!Native.IsWindowVisible(Handle)) LeaveWallpaper(); else Later(2500, () => CheckWallpaper(0)); });
                 }
                 else LeaveWallpaper();
@@ -312,6 +313,17 @@ namespace BatteryWidget
             var wa = Rectangle.Intersect(scr.WorkingArea, r).IsEmpty ? Screen.PrimaryScreen.WorkingArea : scr.WorkingArea;
             int x0 = Math.Max(wa.Left, Math.Min(r.X, wa.Right - r.Width)), y0 = Math.Max(wa.Top, Math.Min(r.Y, wa.Bottom - r.Height));
             return new Point(x0 - i, y0 - i);
+        }
+
+        /// <summary>A screen came, went or changed size: a widget that nobody can see any more comes to a screen that's there,
+        /// and goes back to its own spot when that can be seen again.</summary>
+        public void ScreensChanged()
+        {
+            if (TaskbarMode || Dragging || !IsHandleCreated) return;
+            var pos = C.List("pos");
+            bool home = pos.Count != 2 || Pos == new Point(Convert.ToInt32(pos[0]), Convert.ToInt32(pos[1]));
+            if (home && Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(ScreenVisual))) return;
+            PlaceDefault(); Relayout();
         }
 
         void LeaveWallpaper()
@@ -436,6 +448,7 @@ namespace BatteryWidget
 
         void TaskbarTick()
         {
+            if (_layer != IntPtr.Zero && !PinNative.IsWindow(_layer) && WinUtil.TrayHwnd != IntPtr.Zero && Desk.WallpaperLayer() != IntPtr.Zero) Suite?.RestartAll();   // Explorer restarted
             if (!TaskbarMode || !SwitchedOn) return;
             var tb = WinUtil.Taskbar();
             if (Tb == null || tb.Rect != Tb.Rect || tb.Edge != Tb.Edge) Relayout();
@@ -447,7 +460,7 @@ namespace BatteryWidget
                 if (tray != IntPtr.Zero && tray != _tray) Suite?.RestartAll();     // Explorer restarted
                 return;
             }
-            bool fs = C.Bool("tb_hide_fullscreen", true) && WinUtil.FullscreenApp(), ah = tb.AutoHide && !WinUtil.TaskbarVisible();
+            bool fs = !tb.AutoHide && C.Bool("tb_hide_fullscreen", true) && WinUtil.FullscreenApp(), ah = tb.AutoHide && !WinUtil.TaskbarVisible();   // auto-hide: just follow the taskbar
             if (fs != _fsHidden || ah != _ahHidden) { _fsHidden = fs; _ahHidden = ah; Visible = !(fs || ah); }
             if (Visible && WinUtil.CoveredByTaskbar(Handle)) WinUtil.SetTopmost(Handle);
         }

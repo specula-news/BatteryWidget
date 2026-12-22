@@ -155,6 +155,8 @@ namespace BatteryWidget
             if (!_scaled && WidgetWindow.Dpi > 1.01f) { _scaled = true; Scale(new SizeF(WidgetWindow.Dpi, WidgetWindow.Dpi)); }    // sizes were written for 100 %
         }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Desk.DarkTitle(this, T); }
+        /// <summary>For background work: shows its result on the UI thread – or nothing, if the window was closed meanwhile.</summary>
+        protected void OnUi(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch { } }
         /// <summary>Rows made after the window opened need the same scaling.</summary>
         protected T0 Fit<T0>(T0 c) where T0 : Control { if (WidgetWindow.Dpi > 1.01f) c.Scale(new SizeF(WidgetWindow.Dpi, WidgetWindow.Dpi)); return c; }
         protected Label Lbl(string text, bool sub = false, float size = 9.75f, bool bold = false) =>
@@ -215,7 +217,7 @@ namespace BatteryWidget
             Shown += (s, e) => { if (!_auto) { _auto = true; StartScan(false); } };
         }
 
-        public void OnLiveUpdate() { if (Visible && !_busy) BeginInvoke((Action)Rebuild); }
+        public void OnLiveUpdate() { if (Visible && !_busy) OnUi(() => { if (!(ActiveControl is TextBox)) Rebuild(); }); }      // not while a name is being typed
 
         void Section(string title, string sub = null)
         {
@@ -364,9 +366,9 @@ namespace BatteryWidget
             new Thread(() =>
             {
                 ScanResult res = null; string err = null;
-                try { res = Scan.All(provs, deep, m => BeginInvoke((Action)(() => _status.Text = m))); }
+                try { res = Scan.All(provs, deep, m => OnUi(() => _status.Text = m)); }
                 catch (Exception ex) { err = ex.Message; }
-                BeginInvoke((Action)(() =>
+                OnUi(() =>
                 {
                     _busy = false; _scan.Enabled = _deep.Enabled = true;
                     if (res == null) { _status.Text = "The scan failed: " + err; return; }
@@ -375,7 +377,7 @@ namespace BatteryWidget
                     int n = res.Readings.Count(r => r.Online), extra = res.Unclaimed.Count;
                     _status.Text = $"{n} device{(n == 1 ? "" : "s")} with battery" + (extra > 0 ? $" · {extra} more need{(extra == 1 ? "s" : "")} a look" : "");
                     Rebuild();
-                }));
+                });
             }) { IsBackground = true }.Start();
         }
 

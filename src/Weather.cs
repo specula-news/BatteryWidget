@@ -231,7 +231,7 @@ namespace BatteryWidget
         public WxData Data;
         public string Error;
         DateTime _fetched = DateTime.MinValue;
-        bool _busy;
+        bool _busy, _again;                                     // _again: the place or a unit changed while a forecast was on its way
         readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer { Interval = 60000 };
         WeatherDetail _detail;
         string _geo = "";
@@ -279,6 +279,7 @@ namespace BatteryWidget
         public void Arrived(string json, Place found, string err)
         {
             _busy = false;
+            if (_again) { _again = false; RefreshNow(); return; }       // that answer was for the earlier choice
             if (found != null) { C["lat"] = found.Lat; C["lon"] = found.Lon; C["place"] = found.Name; }
             if (json != null)
             {
@@ -510,14 +511,14 @@ namespace BatteryWidget
         {
             C[k] = v; Save(); InvalidateTheme(); Relayout();
             Suite?.ThemeChanged(this, k, v);
-            if (refetch) { _fetched = DateTime.MinValue; RefreshNow(); }
+            if (refetch) { _again = _busy; _fetched = DateTime.MinValue; RefreshNow(); }
         }
 
         public void SetPlace(Place p)
         {
             if (p == null) { C["loc_mode"] = "auto"; C["lat"] = null; C["lon"] = null; C["place"] = ""; }
             else { C["loc_mode"] = "manual"; C["lat"] = p.Lat; C["lon"] = p.Lon; C["place"] = p.Name; }
-            Save(); _fetched = DateTime.MinValue; Data = null; Relayout(); RefreshNow();
+            _again = _busy; Save(); _fetched = DateTime.MinValue; Data = null; Relayout(); RefreshNow();
         }
 
         public override void FillMenu(ContextMenuStrip menu, bool common)
@@ -704,14 +705,14 @@ namespace BatteryWidget
                 {
                     List<Place> res = null; string err = null;
                     try { res = WxApi.Search(q); } catch (Exception ex) { err = ex.Message; }
-                    BeginInvoke((Action)(() =>
+                    OnUi(() =>
                     {
                         find.Enabled = true; list.Items.Clear();
                         if (err != null) { status.Text = "Search failed: " + err; return; }
                         foreach (var p in res) list.Items.Add(p);
                         status.Text = res.Count == 0 ? "Nothing found – try another spelling." : "Pick a place and press Use this place.";
                         if (res.Count > 0) list.SelectedIndex = 0;
-                    }));
+                    });
                 }) { IsBackground = true }.Start();
             };
             find.Click += (s, e) => search();

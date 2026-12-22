@@ -196,7 +196,6 @@ namespace BatteryWidget
             _proc = Hook;
             _hook = PinNative.SetWindowsHookEx(13, _proc, PinNative.GetModuleHandle(null), 0);          // WH_KEYBOARD_LL
             _evProc = OnEvent;
-            _timer.Start();
         }
 
         /// <summary>"Win+Ctrl+T" -> required modifiers and key.</summary>
@@ -242,10 +241,11 @@ namespace BatteryWidget
 
         public static string Title(IntPtr h) { var sb = new StringBuilder(256); PinNative.GetWindowText(h, sb, 256); var t = sb.ToString().Trim(); return t == "" ? "Window" : t.Length > 60 ? t.Substring(0, 59) + "…" : t; }
 
-        /// <summary>Window events only while something is pinned (they fire for every window in Windows).</summary>
+        /// <summary>Window events and the timer only while something is pinned (events fire for every window in Windows).</summary>
         void Events(bool on)
         {
             if (!Native.OnWindows) return;
+            _timer.Enabled = on;
             if (on && _ev1 == IntPtr.Zero)
             {
                 _ev1 = PinNative.SetWinEventHook(0x0003, 0x000B, IntPtr.Zero, _evProc, 0, 0, 0);      // front, drag start/end

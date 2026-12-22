@@ -43,7 +43,7 @@ namespace BatteryWidget
             srow.Controls.Add(_status, 0, 0); srow.Controls.Add(_action, 1, 0);
             root.Controls.Add(srow);
 
-            var split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 540, BackColor = BgSolid };
+            var split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(900, 400), SplitterDistance = 525, BackColor = BgSolid };
             var left = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2 };
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize)); left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _search = new TextBox { Dock = DockStyle.Fill, BackColor = CardSolid, ForeColor = ForeColor, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 0, 6) };
@@ -171,13 +171,13 @@ namespace BatteryWidget
                 {
                     string err = null;
                     try { Pawn.Install(); } catch (Exception ex) { err = ex.Message; }
-                    BeginInvoke((Action)(() =>
+                    OnUi(() =>
                     {
                         _action.Enabled = true;
                         if (err != null) { _status.Text = "That didn't work: " + err; return; }
                         _act = "pawnio-started"; _action.Text = "Reload sensors";
                         _status.Text = "Follow the PawnIO installer. When it's done, click Reload sensors.";
-                    }));
+                    });
                 }) { IsBackground = true }.Start();
             }
         }

@@ -94,10 +94,11 @@ namespace BatteryWidget
     {
         static readonly Dictionary<string, Font> Cache = new Dictionary<string, Font>();
         static string _ui, _num;
+        static HashSet<string> _have;                            // the installed fonts, listed once (Get asks for every text that's drawn)
         static string Pick(params string[] names)
         {
-            var have = new HashSet<string>(FontFamily.Families.Select(f => f.Name), StringComparer.OrdinalIgnoreCase);
-            return names.FirstOrDefault(have.Contains) ?? FontFamily.GenericSansSerif.Name;
+            if (_have == null) _have = new HashSet<string>(FontFamily.Families.Select(f => f.Name), StringComparer.OrdinalIgnoreCase);
+            return names.FirstOrDefault(_have.Contains) ?? FontFamily.GenericSansSerif.Name;
         }
         public static string Ui => _ui ?? (_ui = Pick("Segoe UI Variable Text", "Segoe UI", "DejaVu Sans"));
         public static string Num => _num ?? (_num = Pick("Segoe UI Variable Display", "Segoe UI", "DejaVu Sans"));

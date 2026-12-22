@@ -215,14 +215,14 @@ namespace BatteryWidget
                 new Thread(() =>
                 {
                     string err = null;
-                    try { Updater.Install(r, m => BeginInvoke((Action)(() => status.Text = m))); } catch (Exception ex) { err = ex.Message; }
-                    BeginInvoke((Action)(() =>
+                    try { Updater.Install(r, m => OnUi(() => status.Text = m)); } catch (Exception ex) { err = ex.Message; }
+                    OnUi(() =>
                     {
-                        if (err == null) { status.Text = "Restarting…"; suite.RestartAll(); return; }
+                        if (err == null) { status.Text = "Restarting…"; suite.RestartAll("--restarted --updated"); return; }
                         status.Text = "Couldn't update: " + err + ". Opening the download page instead.";
                         try { Process.Start(r.Page); } catch { }
                         later.Enabled = true; later.Text = "Close";
-                    }));
+                    });
                 }) { IsBackground = true }.Start();
             };
         }

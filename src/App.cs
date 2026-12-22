@@ -42,8 +42,10 @@ namespace BatteryWidget
 
             if (!demo)
             {
-                bool created;
-                _single = new Mutex(true, @"Local\BatteryWidget.Single", out created);
+                bool created = false;
+                for (int i = 0; _single == null; i++)
+                    try { _single = new Mutex(true, @"Local\BatteryWidget.Single", out created); }
+                    catch (UnauthorizedAccessException) { if (!restarted || i >= 16) return 0; Thread.Sleep(500); }   // the copy that's running is an administrator's
                 if (!created)
                 {
                     try { if (!_single.WaitOne(restarted ? 8000 : 150)) return 0; }       // another copy is running
@@ -92,6 +94,7 @@ namespace BatteryWidget
             Tray = new NotifyIcon { Icon = Program.AppIcon, Text = "Battery Widget", Visible = true, ContextMenuStrip = new ContextMenuStrip() };
             Tray.ContextMenuStrip.Opening += (s, e) => { e.Cancel = false; FillTray(Tray.ContextMenuStrip); };
             Tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) ToggleVisible(); };
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (s, e) => OnUi(() => WidgetWindow.Later(1000, () => { foreach (var w in Widgets.ToList()) w.ScreensChanged(); }));
             var poller = _demo ? null : new Poller(Cfg, Poller.Make());
             Battery = new BatteryView(Cfg, poller) { Suite = this };
             Battery.OnReadings(new List<Reading>(), false);        // last known devices right away
@@ -256,6 +259,7 @@ namespace BatteryWidget
 
         public void FillTray(ContextMenuStrip menu)
         {
+            foreach (var old in menu.Items.Cast<ToolStripItem>().ToList()) old.Dispose();      // also frees the submenus that were opened
             menu.Items.Clear();
             var t = Battery.MenuTheme;
             Menus.Style(menu, t);
@@ -394,10 +398,10 @@ namespace BatteryWidget
         // ---- leaving ---------------------------------------------------------------------------------------
         public void SaveAll() { Cfg.Save(); Battery?.Save(); System?.Save(); Weather?.Save(); }
 
-        public void RestartAll()
+        public void RestartAll(string args = "--restarted")
         {
             SaveAll();
-            try { global::System.Diagnostics.Process.Start(new global::System.Diagnostics.ProcessStartInfo(WinUtil.ExePath, "--restarted") { UseShellExecute = false }); } catch { }
+            try { global::System.Diagnostics.Process.Start(new global::System.Diagnostics.ProcessStartInfo(WinUtil.ExePath, args) { UseShellExecute = false }); } catch { }
             QuitAll();
         }
 

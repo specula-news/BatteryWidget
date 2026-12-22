@@ -42,7 +42,7 @@ namespace BatteryWidget
         {
             string path = Path.Combine(DataDir, fileName);
             var d = DeepCopy(defaults);
-            string src = File.Exists(path) ? path : importFrom.FirstOrDefault(File.Exists);
+            string src = File.Exists(path) ? path : new[] { Path.Combine(RoamingDir, fileName) }.Concat(importFrom).FirstOrDefault(File.Exists);   // Program Files: writable only as administrator
             if (src != null)
             {
                 try
@@ -75,16 +75,21 @@ namespace BatteryWidget
             (Dictionary<string, object>)Normalize(Js.DeserializeObject(Js.Serialize(d)));
 
         public bool Persist = true;
+        string _saved;                           // what the file holds, so an unchanged save leaves the disk alone
 
         public void Save()
         {
             if (!Persist) return;
             try
             {
+                string json = Js.Serialize(D);
+                if (json == _saved && File.Exists(_path)) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(_path));
                 string tmp = _path + ".tmp";
-                File.WriteAllText(tmp, Js.Serialize(D));
+                var data = System.Text.Encoding.UTF8.GetBytes(json);
+                using (var f = File.Create(tmp)) { f.Write(data, 0, data.Length); f.Flush(true); }      // really on the disk before it replaces the old file
                 if (File.Exists(_path)) File.Replace(tmp, _path, null); else File.Move(tmp, _path);
+                _saved = json;
             }
             catch { }
         }

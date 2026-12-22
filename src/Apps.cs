@@ -95,15 +95,16 @@ namespace BatteryWidget
                             object it = items.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, items, new object[] { i });
                             string nm = (string)it.GetType().InvokeMember("Name", BindingFlags.GetProperty, null, it, null);
                             string path = (string)it.GetType().InvokeMember("Path", BindingFlags.GetProperty, null, it, null);
-                            if (!string.IsNullOrEmpty(nm) && !string.IsNullOrEmpty(path)) list.Add(new AppTarget { Name = nm, Kind = "app", Target = path });
+                            if (!string.IsNullOrEmpty(nm) && !string.IsNullOrEmpty(path)) lock (list) list.Add(new AppTarget { Name = nm, Kind = "app", Target = path });
                         }
                     }
                     catch { }
                 });
                 t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); t.Join(8000);
             }
-            _installed = list; _at = DateTime.UtcNow;
-            return list;
+            lock (list) _installed = list.ToList();           // a copy: a slow PC may still be adding to the list
+            _at = DateTime.UtcNow;
+            return _installed;
         }
 
         /// <summary>The apps that fit this maker, best first: standard folders, then installed apps by name.</summary>
