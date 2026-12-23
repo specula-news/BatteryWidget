@@ -23,6 +23,8 @@ namespace BatteryWidget
         float _u = 1, _iconPx, _divider;                          // _u: one pixel of a normal taskbar at this size
         /// <summary>The recycle bin next to it uses the same kind of icons.</summary>
         public bool SolidIcons => TaskbarMode && _look == "fill";
+        /// <summary>How big the screen button's icon is in the taskbar, next to device icons of the same kind.</summary>
+        public float TaskbarIconPx => !TaskbarMode || Tb == null ? 0 : _look == "rings" ? Math.Max(18 * Dpi, _d * 0.92f) * 0.7f : Math.Min(Math.Max(18 * _u, _iconPx), Tb.Thickness - 2 * Dpi - 8 * _u);
 
         static string Num(Reading r) => r.Percent == null ? "–" : r.Percent.Value.ToString();
         bool IsLow(Reading r) => r.Percent.HasValue && r.Online && !r.Charging && r.Percent <= C.Int("low_threshold", 15);
@@ -233,6 +235,7 @@ namespace BatteryWidget
             if (!string.IsNullOrEmpty(c)) try { icon = Theme.C(c); } catch { }
             float px = _look == "rings" ? box.Width * 0.7f : box.Width - 8 * _u;
             var r = new RectangleF(box.X + (box.Width - px) / 2, box.Y + (box.Height - px) / 2, px, px);
+            if (!hover) Catch(g, r);
             if (SolidIcons) Draw.Solid(g, "screen", r, icon, variant); else Draw.DeviceIcon(g, "screen", r, icon, variant);
         }
     }

@@ -511,10 +511,11 @@ namespace BatteryWidget
             Save();
             InvalidateTheme();
             Relayout();
+            if (TaskbarMode) Suite?.Bin?.Relayout();                        // its icon goes with the ones here
             Suite?.ThemeChanged(this, key, value);
         }
 
-        void SetLook(string look) { Set("tb_look", look); Suite?.Bin?.Relayout(); }      // the recycle bin's icon goes with it
+        void SetLook(string look) { Set("tb_look", look); }
 
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
@@ -632,6 +633,7 @@ namespace BatteryWidget
             }
             string sc = Cfg.S(kc, "screen"); var screenColor = sc != null ? Theme.C(sc) : Color.FromArgb(255, t.Text);
             Menus.Item(col.DropDownItems, "Screen button…", () => PickKindColor("screen"), null, true, Draw.Preview(false, "screen", (int)(Cfg.N(iv, "screen") ?? 0), screenColor));
+            if (Suite?.Bin != null) Menus.Item(col.DropDownItems, "Recycle bin…", Suite.Bin.PickColor, null, true, BinIcons.Preview(Suite.Bin.C.Int("icon", 0), Theme.C(Suite.Bin.C.Str("icon_color", "") is string bc && bc != "" ? bc : Theme.Hex(screenColor))));
             if (kc.Count > 0) { Menus.Sep(col.DropDownItems); Menus.Item(col.DropDownItems, "Reset icon colors", () => { kc.Clear(); Set("kind_colors", kc, false); }); }
             var icons = Menus.Sub(th.DropDownItems, "Icons", t);
             foreach (var k in Draw.ColorKinds)
@@ -653,6 +655,7 @@ namespace BatteryWidget
                 int v = i; bool cur = (int)(Cfg.N(iv, "screen") ?? 0) == v;
                 Menus.Item(si.DropDownItems, Draw.ScreenIcons[i] + (cur ? "   ✓" : ""), () => { iv["screen"] = v; Set("icon_variants", iv, false); }, null, true, Draw.Preview(false, "screen", v, screenColor));
             }
+            if (Suite?.Bin != null) Suite.Bin.IconItems(Menus.Sub(icons.DropDownItems, "Recycle bin", t).DropDownItems, t);
             Menus.Item(icons.DropDownItems, "Per device: Find devices…", OpenScanner);
         }
 

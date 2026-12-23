@@ -253,10 +253,11 @@ namespace BatteryWidget
                 else if (kind == "screen" && variant == 3) Moon(g, new RectangleF(3, 3, 18, 18), c);
                 else if (kind == "screen")                                                        // the screen-off timer
                 {
-                    using (var rp = Round(new RectangleF(2, 3.4f, 20, 13.4f), 2.4f)) using (var fb = new SolidBrush(A(c, c.A / 9))) { g.FillPath(fb, rp); g.DrawPath(p, rp); }   // a faint fill: in the taskbar, only what is painted can be clicked
+                    using (var rp = Round(new RectangleF(2, 3.4f, 20, 13.4f), 2.4f)) g.DrawPath(p, rp);
                     g.DrawLine(p, 12, 17, 12, 20.6f); g.DrawLine(p, 8, 20.6f, 16, 20.6f);
                     ScreenSign(g, c, variant);
                 }
+                else if (kind == "bin" || kind == "binfull") using (var b = new SolidBrush(c)) BinIcons.Lines(g, p, b, variant, kind == "binfull");
                 else if (kind == "__scan__") { g.DrawLine(p, 12, 6, 12, 18); g.DrawLine(p, 6, 12, 18, 12); }
                 else if (kind == "other" && variant == 1)
                 {
@@ -327,7 +328,7 @@ namespace BatteryWidget
             var s = new SolidIcon { B = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb), Top = px, Bottom = 0 };
             using (var m = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
-                using (var g = Graphics.FromImage(m)) { Hq(g); g.Clear(Color.Black); g.ScaleTransform(px / 24f, px / 24f); SolidShape(g, kind, variant); }
+                using (var g = Graphics.FromImage(m)) { Hq(g); g.CompositingQuality = CompositingQuality.HighSpeed; g.Clear(Color.Black); g.ScaleTransform(px / 24f, px / 24f); SolidShape(g, kind, variant); }
                 for (int y = 0; y < px; y++)
                     for (int x = 0; x < px; x++)
                     {
@@ -401,6 +402,7 @@ namespace BatteryWidget
                         g.DrawLine(k, 6.2f, 12.5f, 9.4f, 12.5f); g.DrawLine(k, 7.8f, 10.9f, 7.8f, 14.1f); Dots(g, black, 2.2f, 15.6f, 11.2f, 17.8f, 13.6f);
                     }
                 }
+                else if (kind == "bin" || kind == "binfull") using (var b = new SolidBrush(white)) BinIcons.Mask(g, b, k, variant, kind == "binfull");
                 else if (kind == "screen" && variant != 3) { fill(Round(new RectangleF(2, 3.4f, 20, 13.4f), 2.4f)); ScreenSign(g, black, variant); }
                 else if (kind == "other" && variant == 1)
                 {
@@ -414,36 +416,6 @@ namespace BatteryWidget
                 }
                 else if (kind == "other") fill(Round(new RectangleF(2.5f, 7, 16.5f, 10), 2.4f));
             }
-        }
-
-        /// <summary>The recycle bin: empty with its lid on, or open with paper sticking out.</summary>
-        public static void Bin(Graphics g, RectangleF r, Color c, bool full, bool solid)
-        {
-            var st = g.Save();
-            g.TranslateTransform(r.X, r.Y);
-            g.ScaleTransform(r.Width / 24f, r.Height / 24f);
-            using (var body = new GraphicsPath())
-            using (var p = P(c))
-            using (var b = new SolidBrush(c))
-            {
-                float top = full ? 10.6f : 6.4f;
-                body.AddLine(full ? 5.4f : 5, top, 6.4f, 19.2f); body.AddBezier(6.4f, 19.2f, 6.6f, 20.9f, 7.3f, 21.6f, 8.9f, 21.6f);
-                body.AddLine(8.9f, 21.6f, 15.1f, 21.6f); body.AddBezier(15.1f, 21.6f, 16.7f, 21.6f, 17.4f, 20.9f, 17.6f, 19.2f); body.AddLine(17.6f, 19.2f, full ? 18.6f : 19, top);
-                if (full)
-                {
-                    g.FillPolygon(b, new[] { new PointF(5.6f, 8.3f), new PointF(4.4f, 3.4f), new PointF(9.6f, 1.6f), new PointF(11.3f, 8.3f) });            // two sheets
-                    g.FillPolygon(b, new[] { new PointF(12.9f, 8.3f), new PointF(13.4f, 2.2f), new PointF(19.4f, 3.6f), new PointF(18.4f, 8.3f) });
-                }
-                using (var fb = new SolidBrush(A(c, solid ? c.A : full ? (int)(c.A * 0.34) : c.A / 9))) g.FillPath(fb, body);   // faint when empty, so that all of it can be clicked
-                g.DrawPath(p, body);
-                g.DrawLine(p, 3.2f, top, 20.8f, top);
-                if (!full)
-                {
-                    g.DrawLines(p, new[] { new PointF(9, 6.2f), new PointF(9.6f, 3.2f), new PointF(14.4f, 3.2f), new PointF(15, 6.2f) });
-                    if (!solid) { g.DrawLine(p, 10, 11, 10.3f, 17.2f); g.DrawLine(p, 14, 11, 13.7f, 17.2f); }
-                }
-            }
-            g.Restore(st);
         }
 
         public static readonly string[][] ColorKinds = { new[] { "mouse", "Mouse" }, new[] { "keyboard", "Keyboard" }, new[] { "headset", "Headset" },

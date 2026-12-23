@@ -730,6 +730,17 @@ namespace BatteryWidget
         protected virtual void PaintScreenButton(Graphics g, RectangleF box, bool hover) =>
             Draw.DeviceIcon(g, "screen", RectangleF.Inflate(box, -box.Width * 0.15f, -box.Height * 0.15f), Draw.A(Pal.Text, (int)(Pal.Text.A * (hover ? 1 : 0.92))));
 
+        /// <summary>Inside the taskbar, clicks on what isn't painted go to the taskbar. This paints the spot in a color that can't be told
+        /// from it, so that an icon made of thin lines can be clicked between them too.</summary>
+        protected void Catch(Graphics g, RectangleF spot)
+        {
+            if (!TaskbarMode || !KeyPainted || C.Bool("tb_background")) return;
+            Func<int, int> near = v => v < 128 ? v + 2 : v - 2;
+            var st = g.Save(); g.SmoothingMode = SmoothingMode.None;
+            using (var b = new SolidBrush(Color.FromArgb(near(Key.R), near(Key.G), near(Key.B)))) g.FillRectangle(b, Rectangle.Round(spot));
+            g.Restore(st);
+        }
+
         /// <summary>Taskbar background: the color key (cut out) plus the optional panel and the handle.</summary>
         protected void PaintTaskbarBackground(Graphics g)
         {

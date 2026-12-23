@@ -24,7 +24,8 @@ earlier (Python) version.
   Location: automatic (Windows' location service, else the IP address) or right-click → *Location → Set location…*.
   °C/°F, wind in m/s, km/h or mph. Forecast from Open-Meteo (free, no account).
 - **Screen-off timer** – the screen button; a pop-up confirms the new time.
-- **Recycle bin** – shows whether it is full. Click to open it, right-click to empty it, drop files on it to throw them away.
+- **Recycle bin** – shows whether it is full. Click to open it, right-click for *Empty* and *Open*, drop files on it to throw them away.
+  Six icons to choose from and the other settings: right-click the tray icon → *Recycle bin*.
 - **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 

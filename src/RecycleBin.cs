@@ -1,5 +1,5 @@
 // RecycleBin.cs – Windows' Recycle Bin as a small widget, made for the taskbar: shows whether it's full, a click opens it,
-// the right-click menu empties it, and files dropped on it go into it.
+// a right-click offers Empty and Open, and files dropped on it go into it. Its settings are in the tray icon's menu.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -95,7 +95,7 @@ namespace BatteryWidget
         public static Dictionary<string, object> Defaults() => new Dictionary<string, object> {
             { "theme", "Auto" }, { "accent", null }, { "mode", "taskbar" }, { "scale", 1.0 }, { "opacity", 1.0 }, { "stacking", "bottom" },
             { "tb_background", false }, { "tb_offset", null }, { "tb_embed", true }, { "tb_hide_fullscreen", true }, { "locked", false }, { "pos", null },
-            { "show_labels", false }, { "ask", true }, { "background", true } };
+            { "show_labels", false }, { "ask", true }, { "background", true }, { "icon", 0 }, { "icon_color", null } };
 
         public BinState State;
         readonly AutoResetEvent _wake = new AutoResetEvent(false);
@@ -158,14 +158,14 @@ namespace BatteryWidget
             var had = State;
             Work(() => RecycleBin.Empty(C.Bool("ask", true)), (r, now) =>
             {
-                if (now.Known && !now.Full && had.Full) Toast.Show("bin", "Recycle Bin emptied", "Freed " + had.Size + ".", MenuTheme, 3500);
+                if (now.Known && !now.Full && had.Full) Toast.Show("bin:" + IconNo, "Recycle Bin emptied", "Freed " + had.Size + ".", MenuTheme, 3500);
             });
         }
 
         void ThrowAway(IEnumerable<string> dropped)
         {
             var all = dropped.ToList(); var paths = RecycleBin.Allowed(all);
-            if (paths.Count < all.Count) Toast.Show("bin", "A whole drive can't go in the bin", "Drop files and folders on it.", MenuTheme, 4000);
+            if (paths.Count < all.Count) Toast.Show("bin:" + IconNo, "A whole drive can't go in the bin", "Drop files and folders on it.", MenuTheme, 4000);
             if (paths.Count > 0) Work(() => RecycleBin.Throw(paths), (r, now) => { });
         }
 
@@ -225,6 +225,9 @@ namespace BatteryWidget
         string Tip => "Recycle Bin\n" + (State.Full ? State.Count + ", " + State.Size : State.Count) + "\nClick to open · right-click to empty";
         void AddBin(RectangleF r) => Cells.Add(new Cell { R = r, Key = "bin", Kind = "bin", Tip = Tip });
         bool Labels => C.Bool("show_labels");
+        int IconNo => C.Int("icon", 0);
+        /// <summary>The battery widget when it's in the taskbar too: the bin's icon is then as big as the ones there.</summary>
+        BatteryView Neighbor => TaskbarMode && Suite?.Battery != null && Suite.Battery.TaskbarMode && Suite.IsOn(Suite.Battery) ? Suite.Battery : null;
 
         protected override SizeF DoLayout(Graphics g)
         {
@@ -234,26 +237,29 @@ namespace BatteryWidget
                 AddBin(new RectangleF(0, 0, 92 * s, 80 * s));
                 return new SizeF(92 * s, 80 * s);
             }
-            float T = Tb.Thickness, u = Math.Min(Math.Min(T / 48f, 1.26f * Dpi) * (float)C.Num("scale", 1), (T - 6 * Dpi) / 27f), d = 27 * u, grip = C.Bool("locked") ? 0 : 14 * Dpi;
+            float T = Tb.Thickness, u = Math.Min(Math.Min(T / 48f, 1.26f * Dpi) * (float)C.Num("scale", 1), (T - 6 * Dpi) / 27f), grip = C.Bool("locked") ? 0 : 14 * Dpi;
+            float like = Neighbor?.TaskbarIconPx ?? 0, d = (float)Math.Round(Math.Min(T - 6 * Dpi, like > 0 ? like * (float)C.Num("scale", 1) : 20 * u)), side = 4 * Dpi;
+            u = d / 20;                                                    // the text goes with the icon
             if (!Tb.Horizontal)
             {
-                _icon = new RectangleF((T - d) / 2, 8 * Dpi + grip, d, d);
-                AddBin(new RectangleF(0, _icon.Y, T, d));
+                _icon = new RectangleF((float)Math.Round((T - d) / 2), (float)Math.Round(8 * Dpi + grip), d, d);
+                AddBin(new RectangleF(0, _icon.Y - side / 2, T, d + side));
                 if (grip > 0) GripRect = new RectangleF(T * 0.2f, 3 * Dpi, T * 0.6f, grip - 2 * Dpi);
                 return new SizeF(T, _icon.Bottom + 8 * Dpi);
             }
-            _icon = new RectangleF(6 * Dpi + grip, (T - d) / 2, d, d);
-            float w = d;
+            _icon = new RectangleF((float)Math.Round(6 * Dpi + side + grip), (float)Math.Round((T - d) / 2), d, d);
+            float w = d + 2 * side;
             if (Labels) w += 6 * u + Math.Max(Fonts.Width(g, State.Count, Fonts.Get(12 * u, FontStyle.Regular, false, true)), State.Full ? Fonts.Width(g, State.Size, Fonts.Get(11 * u)) : 0);
-            AddBin(new RectangleF(_icon.X, 0, w, T));
+            AddBin(new RectangleF(_icon.X - side, 0, w, T));
             if (grip > 0) GripRect = new RectangleF(3 * Dpi, T * 0.2f, grip - 2 * Dpi, T * 0.6f);
-            return new SizeF(_icon.X + w + 6 * Dpi, T);
+            return new SizeF(_icon.X - side + w + 6 * Dpi, T);
         }
 
         protected override void DoPaint(Graphics g)
         {
-            Color icon = Draw.A(Pal.Text, (int)(Pal.Text.A * 0.92));
-            bool solid = Suite?.Battery != null && Suite.Battery.SolidIcons && TaskbarMode;
+            var near = Neighbor;
+            Color icon = IconColor;
+            bool solid = near != null && near.SolidIcons;
             if (TaskbarMode) PaintTaskbarBackground(g);
             else if (C.Bool("background", true))
             {
@@ -264,7 +270,8 @@ namespace BatteryWidget
                     using (var p = new Pen(Pal.Metal ? Draw.A(Pal.Accent, 150) : Pal.Border, 1)) g.DrawPath(p, path);
                 }
             }
-            Draw.Bin(g, _icon, icon, State.Full, solid);
+            if (HoverKey == null) Catch(g, _icon);
+            BinIcons.Paint(g, _icon, icon, IconNo, State.Full, solid);
             if (!TaskbarMode)
             {
                 var f = Fonts.Get(11.5f * S); string t = State.Count;
@@ -272,7 +279,7 @@ namespace BatteryWidget
             }
             else if (Labels && Tb.Horizontal)
             {
-                float u = _icon.Width / 27f, x = _icon.Right + 6 * u, cy = Tb.Thickness / 2f;
+                float u = _icon.Width / 20f, x = _icon.Right + 6 * u, cy = Tb.Thickness / 2f;
                 var f1 = Fonts.Get(12 * u, FontStyle.Regular, false, true); var f2 = Fonts.Get(11 * u);
                 Func<Font, float, float> at = (f, y) => y + (Fonts.Ascent(f) - Fonts.Descent(f)) / 2;
                 using (var b = new SolidBrush(Pal.Text)) Fonts.Text(g, State.Count, f1, b, x, at(f1, State.Full ? cy - 8 * u : cy));
@@ -285,9 +292,36 @@ namespace BatteryWidget
         void Set(string key, object value) { C[key] = value; Save(); InvalidateTheme(); Relayout(); Suite?.ThemeChanged(this, key, value); }
         void SetMode(string mode) { if (C.Str("mode") == mode) return; C["mode"] = mode; C["tb_offset"] = null; Save(); Suite?.RestartAll(); }
 
+        /// <summary>Its own color, else the screen button's next to it, else the text color.</summary>
+        Color IconColor
+        {
+            get
+            {
+                string own = C.Str("icon_color", ""), c = !string.IsNullOrEmpty(own) ? own : Neighbor == null ? null : Cfg.S(Neighbor.C.Dict("kind_colors"), "screen");
+                if (!string.IsNullOrEmpty(c)) try { return Theme.C(c); } catch { }
+                return Draw.A(Pal.Text, (int)(Pal.Text.A * 0.92));
+            }
+        }
+        public void IconItems(ToolStripItemCollection it, Theme t)
+        {
+            Color own = IconColor, c = !string.IsNullOrEmpty(C.Str("icon_color", "")) ? Color.FromArgb(255, own) : Color.FromArgb(255, t.Text);
+            for (int i = 0; i < BinIcons.Names.Length; i++) { int v = i; Menus.Item(it, BinIcons.Names[i] + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, BinIcons.Preview(v, c)); }
+        }
+        public void PickColor()
+        {
+            using (var dlg = new ColorDialog { Color = Color.FromArgb(255, IconColor), FullOpen = true }) if (dlg.ShowDialog() == DialogResult.OK) Set("icon_color", Theme.Hex(dlg.Color));
+        }
+
+        /// <summary>A right-click on the bin: just the two things you do with it. All its settings are in the tray icon's menu.</summary>
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
             var t = MenuTheme; var it = menu.Items; bool ask = C.Bool("ask", true);
+            if (common)
+            {
+                Menus.Item(it, "Empty", EmptyBin, null, (State.Full || !State.Known) && !_busy);
+                Menus.Item(it, "Open", OpenBin);
+                return;
+            }
             Menus.Item(it, "Recycle Bin · " + (State.Full ? State.Count + ", " + State.Size : State.Count.ToLowerInvariant()), null, null, false);
             Menus.Sep(it);
             Menus.Item(it, "Open Recycle Bin", OpenBin);
@@ -300,7 +334,11 @@ namespace BatteryWidget
             var th = Menus.Sub(it, "Theme", t);
             foreach (var name in Themes.All.Keys) { string n = name; Menus.Item(th.DropDownItems, n == "Auto" ? "Auto (follow Windows)" : n, () => Set("theme", n), C.Str("theme", "Auto") == n); }
             Suite?.LinkItem(th.DropDownItems);
+            IconItems(Menus.Sub(it, "Icon", t).DropDownItems, t);
             var look = Menus.Sub(it, "Look", t); var li = look.DropDownItems;
+            Menus.Item(li, "Icon color…", PickColor);
+            if (!string.IsNullOrEmpty(C.Str("icon_color", ""))) Menus.Item(li, "Same color as the other icons", () => Set("icon_color", null));
+            Menus.Sep(li);
             if (TaskbarMode)
             {
                 Menus.Item(li, "Show number and size", () => Set("show_labels", !Labels), Labels, Tb == null || Tb.Horizontal);
@@ -326,8 +364,6 @@ namespace BatteryWidget
             else foreach (var p in new[] { new[] { "wallpaper", "Part of the wallpaper (behind desktop icons)" }, new[] { "bottom", "On the desktop (behind windows)" }, new[] { "normal", "Normal" }, new[] { "top", "Always on top" } })
                 { string k = p[0]; Menus.Item(pi, p[1], () => { C["stacking"] = k; Save(); Suite?.RestartAll(); }, C.Str("stacking", "bottom") == k); }
             Menus.Item(pi, "Lock position", () => Set("locked", !C.Bool("locked")), C.Bool("locked"));
-            Menus.Sep(it);
-            if (common) Suite?.FillCommon(it, t);
         }
     }
 }
