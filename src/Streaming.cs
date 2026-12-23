@@ -65,13 +65,18 @@ namespace BatteryWidget
         // ---- the room ------------------------------------------------------------------------------
         public void Connect()
         {
-            _room?.Stop(); _room = null; _link = StreamLink.Parse(C.Str("link", "")); lock (Messages) Messages.Clear(); Unread = 0; LookAgain();
+            _room?.Stop(); _room = null; _link = StreamLink.Parse(C.Str("link", "")); lock (Messages) Messages.Clear(); Unread = 0;
+            if (_link != null && C.Str("link") != _link.Base) { C["link"] = _link.Base; Fresh(); Save(); }      // a link from before 4.1.13 had a room of its own
+            LookAgain();
             if (_link == null) return;
             var r = _room = new StreamRoom(_link, Dev);
             r.Changed += () => Suite?.OnUi(() => { if (r == _room) LookAgain(); });
             r.Message += (m, fresh) => Suite?.OnUi(() => { if (r == _room) Arrived(m); });
             r.Start(); _t.Start();
         }
+
+        /// <summary>What was written before now is not news.</summary>
+        void Fresh() => C["seen"] = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
 
         /// <summary>What the room looks like now; draws only when something changed.</summary>
         void LookAgain()
@@ -117,23 +122,23 @@ namespace BatteryWidget
         {
             if (_link == null) { SetUp(); return; }
             if (Unread > 0) { Pop(true); Seen(); return; }
-            if (_there) { Pop(true); return; }                             // the page is open already: a second one would be a second you
+            if (Live) { Pop(true); return; }                               // streaming already: write to the others
             OpenPage(true);
         }
         DateTime _opened = DateTime.MinValue;
-        public void OpenPage(bool share)
+        public void OpenPage(bool live)
         {
             if (_link == null) { SetUp(); return; }
             if ((DateTime.UtcNow - _opened).TotalSeconds < 2) return; _opened = DateTime.UtcNow;     // a double-click opens one page
-            try { Process.Start(new ProcessStartInfo(_link.Page(PersonName, Dev, share)) { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); }
+            try { Process.Start(new ProcessStartInfo(_link.Page(PersonName, Dev, live ? "live" : "watch")) { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); }
         }
         public void SetUp()
         {
-            using (var f = new StreamSetup(MenuTheme, _link?.Invite ?? "", PersonName))
+            using (var f = new StreamSetup(MenuTheme, _link?.Base ?? "", PersonName))
             {
                 if (f.ShowDialog() != DialogResult.OK) return;
-                C["link"] = f.Link.Invite; C["name"] = f.PersonName; if (_link == null || _link.Room != f.Link.Room) C["seen"] = 0.0; Save(); Connect();
-                Toast.Show("stream", "Streaming is ready", "Click the button to share your screen.", MenuTheme, 4500);
+                C["link"] = f.Link.Base; C["name"] = f.PersonName; if (_link == null || _link.Base != f.Link.Base) Fresh(); Save(); Connect();
+                Toast.Show("stream", "Streaming is ready", "Click the button to go live.", MenuTheme, 4500);
             }
         }
         public override void RefreshNow() { }
@@ -143,7 +148,7 @@ namespace BatteryWidget
         // ---- how it looks --------------------------------------------------------------------------
         protected override string Id => "stream";
         protected override string Label => _link == null ? "Streaming" : Live ? "Live" : _othersLive.Count > 0 ? _othersLive[0] : "Streaming";
-        protected override string Tip => "Streaming\n" + (_link == null ? "Click to set it up" : _problem != null && !_online ? _problem : (Live ? "You are streaming" : _othersLive.Count > 0 ? string.Join(", ", _othersLive) + (_othersLive.Count == 1 ? " is" : " are") + " streaming" : _others.Count > 0 ? "In the room: " + string.Join(", ", _others) : "Nobody is streaming") + (Unread > 0 ? "\n" + (Unread == 1 ? "1 new message" : Unread + " new messages") : "") + "\n" + (Unread > 0 || _there ? "Click to write" : "Click to share your screen"));
+        protected override string Tip => "Streaming\n" + (_link == null ? "Click to set it up" : _problem != null && !_online ? _problem : (Live ? "You are streaming" : _othersLive.Count > 0 ? string.Join(", ", _othersLive) + (_othersLive.Count == 1 ? " is" : " are") + " streaming" : _others.Count > 0 ? "Here: " + string.Join(", ", _others) : "Nobody is streaming") + (Unread > 0 ? "\n" + (Unread == 1 ? "1 new message" : Unread + " new messages") : "") + "\n" + (Unread > 0 || _there ? "Click to write" : "Click to share your screen"));
         /// <summary>The theme's color, or the one chosen; red while you stream.</summary>
         protected override Color? OwnColor { get { string own = C.Str("icon_color", ""); if (own != "") try { return Theme.C(own); } catch { } return Color.FromArgb(255, Pal.Accent); } }
         public static readonly Color Red = Color.FromArgb(240, 62, 62);
@@ -161,15 +166,15 @@ namespace BatteryWidget
             if (_link == null) Menus.Item(it, "Set up streaming…", SetUp);
             else
             {
-                Menus.Item(it, _problem != null && !_online ? "Not connected: " + _problem : Live ? "You are streaming" : _othersLive.Count > 0 ? "Streaming now: " + string.Join(", ", _othersLive) : _others.Count > 0 ? "In the room: " + string.Join(", ", _others) : "Nobody is in the room", null, null, false);
+                Menus.Item(it, _problem != null && !_online ? "Not connected: " + _problem : Live ? "You are streaming" : _othersLive.Count > 0 ? "Streaming now: " + string.Join(", ", _othersLive) : _others.Count > 0 ? "Here: " + string.Join(", ", _others) : "Nobody else is here", null, null, false);
                 Menus.Sep(it);
-                Menus.Item(it, "Share my screen", () => OpenPage(true), null, !_there);
-                Menus.Item(it, "Open the room", () => OpenPage(false), null, !_there);
+                Menus.Item(it, "Go live", () => OpenPage(true), null, !Live);
+                Menus.Item(it, "Open the page", () => OpenPage(false));
                 Menus.Item(it, "Write a message…", () => { Pop(true); Seen(); });
-                Menus.Item(it, "Copy the invite link", () => { try { Clipboard.SetText(_link.Invite); Toast.Show("stream", "Invite link copied", "Whoever has it can watch, write and open saved streams.", MenuTheme, 4500); } catch { } });
+                Menus.Item(it, "Copy the address", () => { try { Clipboard.SetText(_link.Base); Toast.Show("stream", "Address copied", "Everybody who opens it can watch and write.", MenuTheme, 4500); } catch { } });
                 Menus.Sep(it);
                 Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
-                Menus.Item(it, "Room and name…", SetUp);
+                Menus.Item(it, "Address and name…", SetUp);
             }
             Menus.Sep(it);
             if (common) { MenuSub(it, t); Menus.Item(it, "Hide this button", () => Suite?.SetStream(false)); }
@@ -249,26 +254,25 @@ namespace BatteryWidget
         public Bitmap Preview() { CreateControl(); Fill(); PerformLayout(); var b = new Bitmap(Width, Height); DrawToBitmap(b, new Rectangle(0, 0, Width, Height)); return b; }
     }
 
-    /// <summary>Which room, and what the others call you.</summary>
+    /// <summary>Where the page is, and what the others call you.</summary>
     public class StreamSetup : ThemedForm
     {
         public StreamLink Link; public string PersonName;
         public StreamSetup(Theme t, string link, string name) : base(t)
         {
             Text = "Streaming – Battery Widget"; ClientSize = new Size(560, 285); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
-            if (link == "") try { string c = Clipboard.ContainsText() ? Clipboard.GetText() : ""; if (StreamLink.Parse(c) != null) link = StreamLink.Parse(c).Invite; } catch { }
             var root = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(22, 16, 22, 12), BackColor = BgSolid };
             Func<string, TextBox> box = v => new TextBox { Text = v, Width = 510, BorderStyle = BorderStyle.FixedSingle, BackColor = CardSolid, ForeColor = ForeColor, Font = new Font(Fonts.Ui, 10f), Margin = new Padding(3, 3, 3, 8) };
             root.Controls.Add(Lbl("Streaming", false, 16, true));
-            root.Controls.Add(Lbl("Open your streaming page, press the link button there and paste the link here. The button then opens the room, and messages from the others pop up in the corner.", true));
-            var l1 = Lbl("Invite link"); l1.Margin = new Padding(3, 12, 3, 0); root.Controls.Add(l1); var url = box(link); root.Controls.Add(url);
+            root.Controls.Add(Lbl("The address of your streaming page on Li'Server, like https://example.com/streaming. A click on the button then goes live there under your name, and what the others write pops up in the corner.", true));
+            var l1 = Lbl("Address"); l1.Margin = new Padding(3, 12, 3, 0); root.Controls.Add(l1); var url = box(link); root.Controls.Add(url);
             root.Controls.Add(Lbl("Your name")); var who = box(name); who.Width = 240; who.MaxLength = 30; root.Controls.Add(who);
             var bar = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 6, 0, 0), WrapContents = false }; var ok = Btn("Save", true); var no = Btn("Cancel"); var st = Lbl("", true); st.Margin = new Padding(10, 8, 0, 0); st.MaximumSize = new Size(330, 0);
             bar.Controls.AddRange(new Control[] { ok, no, st }); root.Controls.Add(bar); Controls.Add(root); AcceptButton = ok; CancelButton = no; no.DialogResult = DialogResult.Cancel;
             ok.Click += (s, e) =>
             {
-                var l = StreamLink.Parse(url.Text); if (l == null) { st.Text = "That isn't an invite link. It starts with https:// and has #r= in it."; return; }
-                PersonName = who.Text.Trim() == "" ? Environment.UserName : who.Text.Trim(); ok.Enabled = false; st.Text = "Checking…";
+                var l = StreamLink.Parse(url.Text); if (l == null) { st.Text = "That isn't the address of a page. It looks like https://example.com/streaming"; return; }
+                PersonName = who.Text.Trim() == "" ? Environment.UserName : who.Text.Trim().Split('@')[0]; ok.Enabled = false; st.Text = "Checking…";
                 new Thread(() => { string err = null; try { new StreamRoom(l, "check").Check(); } catch (Exception ex) { err = StreamRoom.Why(ex); } OnUi(() => { ok.Enabled = true; if (err != null) { st.Text = err; return; } Link = l; DialogResult = DialogResult.OK; }); }) { IsBackground = true }.Start();
             };
         }

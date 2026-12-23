@@ -1,5 +1,5 @@
-// StreamRoom.cs – the streaming page's room, seen from here: who is streaming, and the chat. Everything the room keeps on the
-// server is sealed with the secret in the invite link (AES-256 + HMAC-SHA256), the same way as the page does it.
+// StreamRoom.cs – the streaming page's room, seen from here: who is streaming, and the chat. What is written there is sealed
+// (AES-256 + HMAC-SHA256) the same way as the page does it.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -14,25 +14,25 @@ using System.Threading;
 
 namespace BatteryWidget
 {
-    /// <summary>An invite link: https://server/page/#r=SECRET&amp;k=KEY</summary>
+    /// <summary>The address of a streaming page. Everybody who has the page open is in the same room, so the address is all there is to know.</summary>
     public class StreamLink
     {
-        public string Base, Secret, Key, Room;
+        const string Open = "open-room-of-this-page";                      // the same word as in the page
+        public string Base, Room;
         byte[] _aes, _mac;
 
+        /// <summary>https://server/page/, also without https:// or the last slash. What comes after # (older links) is left out.</summary>
         public static StreamLink Parse(string text)
         {
             try
             {
-                text = (text ?? "").Trim(); int hash = text.IndexOf('#'); if (hash < 0) return null;
-                var u = new Uri(text.Substring(0, hash));
-                if (u.Scheme != "https" && !(u.Scheme == "http" && u.IsLoopback)) return null;
-                var q = text.Substring(hash + 1).Split('&').Select(p => p.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).GroupBy(p => p[0]).ToDictionary(g => g.Key, g => Uri.UnescapeDataString(g.First()[1]));
-                string r, k; if (!q.TryGetValue("r", out r) || !Regex.IsMatch(r, @"^[\w-]{16,64}$")) return null;
-                q.TryGetValue("k", out k);
-                string path = u.AbsolutePath; path = path.Substring(0, path.LastIndexOf('/') + 1);
-                var l = new StreamLink { Base = u.GetLeftPart(UriPartial.Authority) + path, Secret = r, Key = k ?? "" };
-                using (var h = new HMACSHA256(Encoding.UTF8.GetBytes(r)))
+                text = (text ?? "").Trim(); int cut = text.IndexOfAny(new[] { '#', '?' }); if (cut >= 0) text = text.Substring(0, cut);
+                if (Regex.IsMatch(text, @"^[\w-]+(\.[\w-]+)+(:\d+)?/\S+$")) text = "https://" + text;
+                var u = new Uri(text); if (u.Scheme != "https" && !(u.Scheme == "http" && u.IsLoopback)) return null;
+                string path = u.AbsolutePath; if (!path.EndsWith("/")) path = path.Substring(path.LastIndexOf('/')).Contains(".") ? path.Substring(0, path.LastIndexOf('/') + 1) : path + "/";
+                if (path == "/") return null;                              // the server itself, not a page on it
+                var l = new StreamLink { Base = u.GetLeftPart(UriPartial.Authority) + path };
+                using (var h = new HMACSHA256(Encoding.UTF8.GetBytes(Open)))
                 {
                     Func<string, byte[]> part = s => h.ComputeHash(Encoding.UTF8.GetBytes(s));
                     l.Room = string.Concat(part("room").Take(12).Select(b => b.ToString("x2"))); l._aes = part("encrypt"); l._mac = part("sign");
@@ -42,8 +42,8 @@ namespace BatteryWidget
             catch { return null; }
         }
 
-        public string Invite => Base + "#r=" + Secret + (Key != "" ? "&k=" + Uri.EscapeDataString(Key) : "");
-        public string Page(string name, string dev, bool share) => Invite + "&n=" + Uri.EscapeDataString(name) + "&d=" + Uri.EscapeDataString(dev) + (share ? "&a=share" : "");
+        /// <summary>what: "live" asks for the screen at once, "watch" only opens the page.</summary>
+        public string Page(string name, string dev, string what) => Base + "#n=" + Uri.EscapeDataString(name) + "&d=" + Uri.EscapeDataString(dev) + "&a=" + what;
 
         public string Seal(string kind, object o)
         {
@@ -95,22 +95,30 @@ namespace BatteryWidget
         public bool ImLive => Here().Any(p => p.Dev == _dev && p.Live);
         /// <summary>The page is in front of me with its chat open: no need to pop up as well.</summary>
         public bool ChatInFront => Here().Any(p => p.Dev == _dev && p.Chat);
-        public List<string> OthersLive => Here().Where(p => p.Dev != _dev && p.Live).Select(p => p.Name).Distinct().ToList();
-        public List<string> Others => Here().Where(p => p.Dev != _dev).Select(p => p.Name).Distinct().ToList();
+        public List<string> OthersLive => Here().Where(p => p.Dev != _dev && p.Live).Select(p => p.Name == "" ? "Somebody" : p.Name).Distinct().ToList();
+        /// <summary>The others with the page open: names, and how many without one.</summary>
+        public List<string> Others
+        {
+            get
+            {
+                var o = Here().Where(p => p.Dev != _dev).GroupBy(p => p.Dev).Select(g => g.First().Name).ToList(); int guests = o.Count(n => n == "");
+                var l = o.Where(n => n != "").Distinct().ToList(); if (guests > 0) l.Add(guests == 1 ? "1 guest" : guests + " guests"); return l;
+            }
+        }
 
         string Url(string kind) => _l.Base + "_db/" + kind + "-" + _l.Room;
         object Call(string method, string url, string body = null)
         {
-            var r = (HttpWebRequest)WebRequest.Create(url); r.Method = method; r.Timeout = 15000; r.ReadWriteTimeout = 15000; r.UserAgent = "BatteryWidget"; if (_l.Key != "") r.Headers["X-Site-Key"] = _l.Key;
+            var r = (HttpWebRequest)WebRequest.Create(url); r.Method = method; r.Timeout = 15000; r.ReadWriteTimeout = 15000; r.UserAgent = "BatteryWidget";
             if (body != null) { var b = Encoding.UTF8.GetBytes(body); r.ContentType = "application/json"; r.ContentLength = b.Length; using (var s = r.GetRequestStream()) s.Write(b, 0, b.Length); }
             using (var a = r.GetResponse()) using (var s = new StreamReader(a.GetResponseStream(), Encoding.UTF8)) return Cfg.FromJson(s.ReadToEnd());
         }
         public static string Why(Exception ex)
         {
             var h = (ex as WebException)?.Response as HttpWebResponse; int code = h == null ? 0 : (int)h.StatusCode;
-            return code == 403 ? "The link isn't complete, or the site key was changed. Copy a new link on the page." : code == 404 ? "There is no streaming page at that address." : code == 429 ? "The server is busy. Try again in a moment." : "The server can't be reached.";
+            return code == 403 ? "The page isn't open yet. Its owner opens it by going there once, signed in to Li'Server." : code == 404 ? "There is no streaming page at that address." : code == 429 ? "The server is busy. Try again in a moment." : "The server can't be reached.";
         }
-        /// <summary>Asks the server once; throws when the link doesn't work.</summary>
+        /// <summary>Asks the server once; throws when there is no streaming page.</summary>
         public void Check() => Call("GET", Url("c") + "?limit=1");
 
         /// <summary>Sends a message to the room; throws when it didn't get there.</summary>
@@ -123,7 +131,7 @@ namespace BatteryWidget
         void OnPerson(Dictionary<string, object> d, bool fresh)
         {
             string id = Cfg.S(d, "id"); double at = Cfg.N(d, "updated") ?? 0; var v = _l.Unseal("s", Cfg.S(Cfg.SubDict(d, "data"), "x") ?? ""); if (id == null || v == null) return;
-            Saw(at); lock (_lock) _people[id] = new Person { Dev = Cfg.S(v, "dev"), Name = Short(Cfg.S(v, "name")), Live = Cfg.SubDict(v, "live").Count > 0, Chat = Cfg.N(v, "chat") == 1, At = at };
+            Saw(at); lock (_lock) _people[id] = new Person { Dev = Cfg.S(v, "dev"), Name = Short(Cfg.S(v, "name"), ""), Live = Cfg.SubDict(v, "live").Count > 0, Chat = Cfg.N(v, "chat") == 1, At = at };
             Changed?.Invoke();
         }
         void OnChat(Dictionary<string, object> d, bool fresh)
@@ -131,9 +139,9 @@ namespace BatteryWidget
             string id = Cfg.S(d, "id"); lock (_lock) if (id == null || !_known.Add(id)) return;
             var v = _l.Unseal("c", Cfg.S(Cfg.SubDict(d, "data"), "x") ?? ""); string text = v == null ? null : Cfg.S(v, "text"); if (string.IsNullOrEmpty(text)) return;
             if (text.Length > 2000) text = text.Substring(0, 2000);
-            Message?.Invoke(new ChatMsg { Id = id, Name = Short(Cfg.S(v, "name")), Text = text, Mine = Cfg.S(v, "dev") == _dev, At = Cfg.N(d, "created") ?? 0 }, fresh);
+            Message?.Invoke(new ChatMsg { Id = id, Name = Short(Cfg.S(v, "name"), "Guest"), Text = text, Mine = Cfg.S(v, "dev") == _dev, At = Cfg.N(d, "created") ?? 0 }, fresh);
         }
-        static string Short(string s) => string.IsNullOrEmpty(s) ? "Somebody" : s.Length > 40 ? s.Substring(0, 40) : s;
+        static string Short(string s, string none) => string.IsNullOrEmpty(s) ? none : s.Length > 40 ? s.Substring(0, 40) : s;
         void Gone(string id) { bool was; lock (_lock) was = _people.Remove(id); if (was) Changed?.Invoke(); }
 
         /// <summary>Keeps a line open to one of the room's collections. After every new connection the whole list is read, so nothing is missed.</summary>
@@ -148,7 +156,7 @@ namespace BatteryWidget
                     {
                         using (var ws = new ClientWebSocket())
                         {
-                            string url = "ws" + Url(kind).Substring(4) + "/_ws?key=" + Uri.EscapeDataString(_l.Key);
+                            string url = "ws" + Url(kind).Substring(4) + "/_ws";
                             if (!ws.ConnectAsync(new Uri(url), _stop.Token).Wait(20000, _stop.Token)) throw new TimeoutException();
                             var list = Call("GET", Url(kind) + "?limit=" + limit) as IEnumerable; clear();
                             foreach (var d in (list ?? new object[0]).OfType<Dictionary<string, object>>().Reverse()) onDoc(d, !first);
