@@ -46,7 +46,7 @@ namespace BatteryWidget
                 using (var b = new SolidBrush(Draw.A(pal.Accent, 46))) g.FillEllipse(b, ib);
                 var ii = RectangleF.Inflate(ib, -7 * s, -7 * s);
                 if (icon == "screen") Draw.DeviceIcon(g, "screen", RectangleF.Inflate(ii, 2 * s, 2 * s), pal.Accent);
-                else if (icon.StartsWith("bin:")) BinIcons.Paint(g, RectangleF.Inflate(ii, 2 * s, 2 * s), pal.Accent, int.Parse(icon.Substring(4)), false, false);
+                else if (icon.StartsWith("bin:")) BinIcons.Paint(g, RectangleF.Inflate(ii, 2 * s, 2 * s), pal.Accent, pal.Accent, int.Parse(icon.Substring(4)), false);
                 else if (icon.StartsWith("wx:")) WxIcons.Paint(g, int.Parse(icon.Substring(3)), true, ii, pal);
                 else Draw.SysIcon(g, icon, ii, pal.Accent);
                 float tx = ib.Right + 12 * s;

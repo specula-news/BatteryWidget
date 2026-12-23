@@ -9,26 +9,20 @@ namespace BatteryWidget
     {
         public static readonly string[] Names = { "Can", "Can with paper", "Rounded can", "Basket", "Wheelie bin", "Recycle arrows" };
 
-        /// <summary>The numbers after the line icons are the pictures in color (BinPictures).</summary>
-        public static bool IsPicture(int variant) => variant >= Names.Length && variant < Names.Length + BinPictures.Names.Length;
+        public static int Valid(int variant) => variant < 0 || variant >= Names.Length ? 0 : variant;
 
-        /// <summary>solid = the look with filled icons: gray when empty, filled when full.</summary>
-        public static void Paint(Graphics g, RectangleF r, Color c, int variant, bool full, bool solid)
+        /// <summary>Drawn with the same lines as the device icons; what's in it has the color of the battery levels.</summary>
+        public static void Paint(Graphics g, RectangleF r, Color line, Color content, int variant, bool full)
         {
-            if (IsPicture(variant)) { BinPictures.Paint(g, r, variant - Names.Length, full); return; }
-            if (variant < 0 || variant >= Names.Length) variant = 0;
-            if (solid)
-            {
-                var st = g.Save(); g.CompositingQuality = CompositingQuality.HighSpeed;       // Windows makes see-through colors brighter otherwise
-                Draw.Solid(g, full ? "binfull" : "bin", r, full ? c : Draw.A(c, (int)(c.A * 0.4)), variant);
-                g.Restore(st);
-            }
-            else if (full && (variant == 0 || variant == 5)) Draw.Solid(g, "binfull", r, c, variant);             // these two are filled when full
-            else Draw.DeviceIcon(g, full ? "binfull" : "bin", r, c, variant);
+            var st = g.Save();
+            g.TranslateTransform(r.X, r.Y); g.ScaleTransform(r.Width / 24f, r.Height / 24f);
+            using (var p = new Pen(line, 1.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var b = new SolidBrush(content)) Lines(g, p, b, Valid(variant), full);
+            g.Restore(st);
         }
 
         /// <summary>A bucket: narrower at the bottom, with round corners there.</summary>
-        public static GraphicsPath Bucket(float top, float left, float right, float bottom, float slope, float round)
+        static GraphicsPath Bucket(float top, float left, float right, float bottom, float slope, float round)
         {
             var p = new GraphicsPath(); float l = left + slope, rr = right - slope;
             p.AddLine(left, top, l - 0.1f, bottom - round); p.AddBezier(l - 0.1f, bottom - round, l, bottom - round * 0.3f, l + round * 0.4f, bottom, l + round, bottom);
@@ -38,49 +32,49 @@ namespace BatteryWidget
         }
         static PointF[] Pts(params float[] xy) { var p = new PointF[xy.Length / 2]; for (int i = 0; i < p.Length; i++) p[i] = new PointF(xy[2 * i], xy[2 * i + 1]); return p; }
 
-        /// <summary>The lines, on the 24 x 24 grid. b: for the parts that are filled.</summary>
-        public static void Lines(Graphics g, Pen p, Brush b, int variant, bool full)
+        /// <summary>The lines, on the 24 x 24 grid. b: for what's in the bin.</summary>
+        public static void Lines(Graphics g, Pen p, SolidBrush b, int variant, bool full)
         {
-            switch (variant)
+            switch (Valid(variant))
             {
                 case 1:                                                      // the lid is off and paper sticks out
                     if (!full) { Lines(g, p, b, 0, false); return; }
-                    using (var body = Bucket(10.2f, 5.6f, 18.4f, 21.6f, 1, 2.4f)) g.DrawPath(p, body);
-                    g.DrawLine(p, 3.8f, 10.2f, 20.2f, 10.2f);
-                    g.DrawLines(p, Pts(7.4f, 10, 6.6f, 3.6f, 13, 2.6f, 13.9f, 10));
-                    g.DrawLines(p, Pts(13.6f, 5.4f, 17.6f, 6, 17, 10));
+                    using (var body = Bucket(10.6f, 5.6f, 18.4f, 21.6f, 1, 2.4f)) g.DrawPath(p, body);
+                    g.DrawLine(p, 3.8f, 10.6f, 20.2f, 10.6f);
+                    g.FillPolygon(b, Pts(7, 8.8f, 6.2f, 2.6f, 12.4f, 1.8f, 13.2f, 8.8f)); g.FillPolygon(b, Pts(14.4f, 8.8f, 14, 4.2f, 18.2f, 4.8f, 17.6f, 8.8f));
                     return;
                 case 2:                                                      // like a battery: filled inside the line
                     using (var body = Draw.Round(new RectangleF(5.2f, 6, 13.6f, 15.6f), 3)) g.DrawPath(p, body);
                     g.DrawLine(p, 3.6f, 6, 20.4f, 6); g.DrawLine(p, 10, 2.7f, 14, 2.7f);
-                    if (full) using (var fill = Draw.Round(new RectangleF(7.9f, 8.7f, 8.2f, 10.2f), 1.2f)) g.FillPath(b, fill);
+                    if (full) using (var fill = Draw.Round(new RectangleF(7.7f, 8.5f, 8.6f, 10.6f), 1.2f)) g.FillPath(b, fill);
                     return;
                 case 3:                                                      // open at the top, like Windows' own
-                    float y = full ? 9 : 5.6f;
+                    float y = full ? 10 : 5.6f;
                     using (var body = Bucket(y, 4, 20, 21.6f, 2.4f, 2.2f)) g.DrawPath(p, body);
                     if (!full) { g.DrawEllipse(p, 4, y - 2.5f, 16, 5); g.DrawLine(p, 9.6f, 11.6f, 10.1f, 17.6f); g.DrawLine(p, 14.4f, 11.6f, 13.9f, 17.6f); return; }
-                    g.DrawLine(p, 4, y, 20, y); g.DrawLine(p, 9.6f, 13, 10, 17.6f); g.DrawLine(p, 14.4f, 13, 14, 17.6f);
-                    g.FillPolygon(b, Pts(6.2f, 9, 5.2f, 5.2f, 8.4f, 5, 9.2f, 1.6f, 13.4f, 3.4f, 16.6f, 2.2f, 16.8f, 5.4f, 18.8f, 6.2f, 17.8f, 9));   // crumpled paper
+                    g.DrawLine(p, 4, y, 20, y); g.DrawLine(p, 9.6f, 14, 10, 17.8f); g.DrawLine(p, 14.4f, 14, 14, 17.8f);
+                    g.FillPolygon(b, Pts(6.2f, 8.3f, 5.2f, 4.9f, 8.4f, 4.6f, 9.2f, 1.4f, 13.4f, 3.1f, 16.6f, 1.9f, 16.8f, 5, 18.8f, 5.7f, 17.8f, 8.3f));   // crumpled paper
                     return;
                 case 4:                                                      // seen from the side; the lid opens when it's full
-                    using (var body = Bucket(8.4f, 5.4f, 18.6f, 19.4f, 1.6f, 1.6f)) g.DrawPath(p, body);
-                    g.DrawLine(p, 5.4f, 8.4f, 18.6f, 8.4f); g.FillEllipse(b, 13.2f, 17.6f, 4.8f, 4.8f);
-                    if (!full) { g.DrawLines(p, Pts(4, 8.4f, 5, 5.2f, 19, 5.2f, 20.8f, 8.4f)); return; }
-                    g.DrawLines(p, Pts(19.6f, 7, 7.4f, 1.8f)); g.FillPolygon(b, Pts(6.4f, 8.4f, 8, 5.2f, 11.4f, 5, 16.6f, 7, 17.4f, 8.4f));
-                    using (var f = Bucket(10.6f, 8, 16, 17, 0.7f, 0.8f)) g.FillPath(b, f);
+                    using (var body = Bucket(8.8f, 5.4f, 18.6f, 19.6f, 1.6f, 1.6f)) g.DrawPath(p, body);
+                    g.DrawLine(p, 5.4f, 8.8f, 18.6f, 8.8f); using (var wheel = new SolidBrush(p.Color)) g.FillEllipse(wheel, 13.2f, 17.8f, 4.8f, 4.8f);
+                    if (!full) { g.DrawLines(p, Pts(4, 8.8f, 5, 5.4f, 19, 5.4f, 20.8f, 8.8f)); return; }
+                    g.DrawLine(p, 20.6f, 7, 7.6f, 1.5f); g.FillPolygon(b, Pts(6.6f, 7.2f, 7.4f, 4.4f, 9.4f, 4.4f, 16, 7.2f));
+                    using (var f = Bucket(11, 8, 16, 17.2f, 0.7f, 0.8f)) g.FillPath(b, f);
                     return;
                 case 5:                                                      // three arrows that chase each other
-                    Arrows(g, p, 1);
+                    using (var c = new Pen(full ? b.Color : p.Color, full ? 2.5f : 1.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) Arrows(g, c, 1);
                     return;
-                default:                                                     // the lid on; filled when full
+                default:                                                     // the lid on; filled inside the line when full
                     using (var body = Bucket(6, 5.4f, 18.6f, 21.6f, 1, 2.4f)) g.DrawPath(p, body);
                     g.DrawLine(p, 3.6f, 6, 20.4f, 6); g.DrawLines(p, Pts(8.8f, 5.8f, 9.4f, 2.9f, 14.6f, 2.9f, 15.2f, 5.8f));
-                    if (!full) { g.DrawLine(p, 10, 10.6f, 10.2f, 17); g.DrawLine(p, 14, 10.6f, 13.8f, 17); }
+                    if (full) { using (var f = Bucket(8.6f, 7.9f, 16.1f, 19.1f, 0.65f, 1)) g.FillPath(b, f); }
+                    else { g.DrawLine(p, 10, 10.6f, 10.2f, 17); g.DrawLine(p, 14, 10.6f, 13.8f, 17); }
                     return;
             }
         }
 
-        public static void Arrows(Graphics g, Pen p, float size)
+        static void Arrows(Graphics g, Pen p, float size)
         {
             for (int i = 0; i < 3; i++)
             {
@@ -99,7 +93,7 @@ namespace BatteryWidget
         /// <summary>The solid ones, on top of the lines: white is the icon, black is cut out.</summary>
         public static void Mask(Graphics g, Brush white, Pen black, int variant, bool full)
         {
-            switch (variant)
+            switch (Valid(variant))
             {
                 case 1:
                     if (!full) { Mask(g, white, black, 0, false); return; }
@@ -134,11 +128,23 @@ namespace BatteryWidget
         }
 
         /// <summary>For the menus: how it looks with something in it.</summary>
-        public static Bitmap Preview(int variant, Color c, int size = 20)
+        public static Bitmap Preview(int variant, Color line, Color content, int size = 20)
         {
             var bmp = new Bitmap(size, size);
-            using (var g = Graphics.FromImage(bmp)) { Draw.Hq(g); Paint(g, new RectangleF(1, 1, size - 2, size - 2), c, variant, true, false); }
+            using (var g = Graphics.FromImage(bmp)) { Draw.Hq(g); Paint(g, new RectangleF(1, 1, size - 2, size - 2), line, content, variant, true); }
             return bmp;
+        }
+    }
+
+    /// <summary>The recycle bin as the battery widget sees it: one more device, with the number of items in place of the percent.</summary>
+    public class BinReading : Reading
+    {
+        public int Variant; public Color? Color; public string Number;
+        public bool Full => Percent > 0;
+        public BinReading(BinState s, int variant, Color? color) : base("bin", "Recycle Bin", s.Full ? "binfull" : "bin", s.Full ? 100 : 0)
+        {
+            Variant = BinIcons.Valid(variant); Color = color;
+            Number = !s.Known ? "…" : s.Items < 1000 ? Math.Max(0, s.Items).ToString() : s.Items < 100000 ? s.Items / 1000 + "k" : "99k+";
         }
     }
 }

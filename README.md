@@ -25,7 +25,7 @@ earlier (Python) version.
   °C/°F, wind in m/s, km/h or mph. Forecast from Open-Meteo (free, no account).
 - **Screen-off timer** – the screen button; a pop-up confirms the new time.
 - **Recycle bin** – shows whether it is full. Click to open it, right-click for *Empty* and *Open*, drop files on it to throw them away.
-  Fourteen icons, eight of them in color, and the other settings: right-click the tray icon → *Recycle bin*.
+  Next to the battery widget it looks like one more device, with the number of items. Six icons and the other settings: right-click the tray icon → *Recycle bin*.
 - **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 

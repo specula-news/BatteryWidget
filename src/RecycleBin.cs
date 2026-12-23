@@ -95,7 +95,7 @@ namespace BatteryWidget
         public static Dictionary<string, object> Defaults() => new Dictionary<string, object> {
             { "theme", "Auto" }, { "accent", null }, { "mode", "taskbar" }, { "scale", 1.0 }, { "opacity", 1.0 }, { "stacking", "bottom" },
             { "tb_background", false }, { "tb_offset", null }, { "tb_embed", true }, { "tb_hide_fullscreen", true }, { "locked", false }, { "pos", null },
-            { "show_labels", false }, { "ask", true }, { "background", true }, { "icon", 0 }, { "icon_color", null } };
+            { "show_labels", false }, { "ask", true }, { "background", true }, { "icon", 0 }, { "icon_color", null }, { "style", "device" } };
 
         public BinState State;
         readonly AutoResetEvent _wake = new AutoResetEvent(false);
@@ -226,9 +226,13 @@ namespace BatteryWidget
         string Tip => "Recycle Bin\n" + (State.Full ? State.Count + ", " + State.Size : State.Count) + "\nClick to open · right-click to empty";
         void AddBin(RectangleF r) => Cells.Add(new Cell { R = r, Key = "bin", Kind = "bin", Tip = Tip });
         bool Labels => C.Bool("show_labels");
-        int IconNo => C.Int("icon", 0);
-        /// <summary>The battery widget when it's in the taskbar too: the bin's icon is then as big as the ones there.</summary>
+        public int IconNo => BinIcons.Valid(C.Int("icon", 0));
+        /// <summary>The battery widget when it's in the taskbar too: the bin then looks like the devices there.</summary>
         BatteryView Neighbor => TaskbarMode && Suite?.Battery != null && Suite.Battery.TaskbarMode && Suite.IsOn(Suite.Battery) ? Suite.Battery : null;
+        /// <summary>Drawn by the battery widget as one more device, in the look chosen there; else just the icon.</summary>
+        bool LikeDevice => Neighbor != null && Tb != null && Tb.Horizontal && (C.Str("style", "device") != "icon" || Neighbor.SolidIcons);
+        BinReading Reading => new BinReading(State, IconNo, OwnColor);
+        RectangleF _part; float _zoom = 1;                      // where the battery widget draws it, and how much bigger than the devices
 
         protected override SizeF DoLayout(Graphics g)
         {
@@ -239,8 +243,16 @@ namespace BatteryWidget
                 return new SizeF(92 * s, 80 * s);
             }
             float T = Tb.Thickness, u = Math.Min(Math.Min(T / 48f, 1.26f * Dpi) * (float)C.Num("scale", 1), (T - 6 * Dpi) / 27f), grip = C.Bool("locked") ? 0 : 14 * Dpi;
-            float like = Neighbor?.TaskbarIconPx ?? 0, d = (float)Math.Round(Math.Min(T - 6 * Dpi, BinIcons.IsPicture(IconNo) ? 28 * u : like > 0 ? like * (float)C.Num("scale", 1) : 20 * u)), side = 4 * Dpi;
-            _u = u = d / (BinIcons.IsPicture(IconNo) ? 28 : 20);           // the text goes with the icon; the pictures are as big as the weather's
+            if (LikeDevice)
+            {
+                _zoom = Math.Min((float)C.Num("scale", 1), Math.Max(1, (T - 4 * Dpi) / Neighbor.BinHeight));
+                _part = new RectangleF(8 * Dpi + grip, 0, Neighbor.BinWidth(g, Reading), T);
+                AddBin(new RectangleF(_part.X, 0, _part.Width * _zoom, T));
+                if (grip > 0) GripRect = new RectangleF(3 * Dpi, T * 0.2f, grip - 2 * Dpi, T * 0.6f);
+                return new SizeF(_part.X + _part.Width * _zoom + 8 * Dpi, T);
+            }
+            float like = Neighbor?.TaskbarIconPx ?? 0, d = (float)Math.Round(Math.Min(T - 6 * Dpi, like > 0 ? like * (float)C.Num("scale", 1) : 20 * u)), side = 4 * Dpi;
+            _u = u = d / 20;                                               // the text goes with the icon
             if (!Tb.Horizontal)
             {
                 _icon = new RectangleF((float)Math.Round((T - d) / 2), (float)Math.Round(8 * Dpi + grip), d, d);
@@ -258,9 +270,6 @@ namespace BatteryWidget
 
         protected override void DoPaint(Graphics g)
         {
-            var near = Neighbor;
-            Color icon = IconColor;
-            bool solid = near != null && near.SolidIcons;
             if (TaskbarMode) PaintTaskbarBackground(g);
             else if (C.Bool("background", true))
             {
@@ -271,8 +280,17 @@ namespace BatteryWidget
                     using (var p = new Pen(Pal.Metal ? Draw.A(Pal.Accent, 150) : Pal.Border, 1)) g.DrawPath(p, path);
                 }
             }
+            if (TaskbarMode && LikeDevice)
+            {
+                var st = g.Save();
+                g.TranslateTransform(_part.X, Tb.Thickness / 2f); g.ScaleTransform(_zoom, _zoom); g.TranslateTransform(-_part.X, -Tb.Thickness / 2f);
+                if (HoverKey == null) Catch(g, Neighbor.BinIconBox(_part));
+                Neighbor.PaintBin(g, Reading, _part);
+                g.Restore(st);
+                return;
+            }
             if (HoverKey == null) Catch(g, _icon);
-            BinIcons.Paint(g, _icon, icon, IconNo, State.Full, solid);
+            BinIcons.Paint(g, _icon, IconColor, Content, IconNo, State.Full);
             if (!TaskbarMode)
             {
                 var f = Fonts.Get(11.5f * S); string t = State.Count;
@@ -293,24 +311,27 @@ namespace BatteryWidget
         void Set(string key, object value) { C[key] = value; Save(); InvalidateTheme(); Relayout(); Suite?.ThemeChanged(this, key, value); }
         void SetMode(string mode) { if (C.Str("mode") == mode) return; C["mode"] = mode; C["tb_offset"] = null; Save(); Suite?.RestartAll(); }
 
-        /// <summary>Its own color, else the screen button's next to it, else the text color.</summary>
-        Color IconColor
+        /// <summary>The color chosen for it, else the screen button's next to it; none: the text color, like the devices.</summary>
+        Color? OwnColor
         {
             get
             {
                 string own = C.Str("icon_color", ""), c = !string.IsNullOrEmpty(own) ? own : Neighbor == null ? null : Cfg.S(Neighbor.C.Dict("kind_colors"), "screen");
                 if (!string.IsNullOrEmpty(c)) try { return Theme.C(c); } catch { }
-                return Draw.A(Pal.Text, (int)(Pal.Text.A * 0.92));
+                return null;
             }
         }
+        Color IconColor => OwnColor ?? Draw.A(Pal.Text, (int)(Pal.Text.A * 0.92));
+        /// <summary>What's in it has the color of the battery levels.</summary>
+        Color Content => Suite?.Battery != null ? Suite.Battery.BinContent(OwnColor) : Pal.Good;
+        public Bitmap MenuIcon(int icon, Theme t) => BinIcons.Preview(icon, Color.FromArgb(255, OwnColor ?? t.Text), Color.FromArgb(255, Content));
         public void IconItems(ToolStripItemCollection it, Theme t)
         {
-            Color own = IconColor, c = !string.IsNullOrEmpty(C.Str("icon_color", "")) ? Color.FromArgb(255, own) : Color.FromArgb(255, t.Text);
-            int lines = BinIcons.Names.Length;
-            Action<int, string> add = (v, name) => Menus.Item(it, name + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, BinIcons.Preview(v, c));
-            for (int i = 0; i < BinPictures.Names.Length; i++) add(lines + i, BinPictures.Names[i]);
+            for (int i = 0; i < BinIcons.Names.Length; i++) { int v = i; Menus.Item(it, BinIcons.Names[i] + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, MenuIcon(v, t)); }
             Menus.Sep(it);
-            for (int i = 0; i < lines; i++) add(i, BinIcons.Names[i]);
+            bool can = Neighbor != null && Tb != null && Tb.Horizontal && !Neighbor.SolidIcons;
+            Menus.Item(it, "Like the devices, with the number", () => Set("style", "device"), LikeDevice, can);
+            Menus.Item(it, "Just the icon", () => Set("style", "icon"), !LikeDevice, can);
         }
         public void PickColor()
         {
@@ -341,12 +362,12 @@ namespace BatteryWidget
             Suite?.LinkItem(th.DropDownItems);
             IconItems(Menus.Sub(it, "Icon", t).DropDownItems, t);
             var look = Menus.Sub(it, "Look", t); var li = look.DropDownItems;
-            Menus.Item(li, "Icon color…", PickColor, null, !BinIcons.IsPicture(IconNo));
+            Menus.Item(li, "Icon color…", PickColor);
             if (!string.IsNullOrEmpty(C.Str("icon_color", ""))) Menus.Item(li, "Same color as the other icons", () => Set("icon_color", null));
             Menus.Sep(li);
             if (TaskbarMode)
             {
-                Menus.Item(li, "Show number and size", () => Set("show_labels", !Labels), Labels, Tb == null || Tb.Horizontal);
+                Menus.Item(li, "Show number and size", () => Set("show_labels", !Labels), Labels, !LikeDevice && (Tb == null || Tb.Horizontal));
                 Menus.Item(li, "Background", () => Set("tb_background", !C.Bool("tb_background")), C.Bool("tb_background"));
             }
             else
