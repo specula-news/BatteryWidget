@@ -197,6 +197,8 @@ namespace BatteryWidget
         }
         public Size LayoutSize => _size;
 
+        /// <summary>Paints it again, the same size as before.</summary>
+        protected void Redraw() => Render();
         void Render()
         {
             var old = _frame;

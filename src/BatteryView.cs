@@ -511,7 +511,7 @@ namespace BatteryWidget
             Save();
             InvalidateTheme();
             Relayout();
-            if (TaskbarMode) Suite?.Bin?.Relayout();                        // its icon goes with the ones here
+            if (TaskbarMode) Suite?.SyncIcons();                            // their icons go with the ones here
             Suite?.ThemeChanged(this, key, value);
         }
 

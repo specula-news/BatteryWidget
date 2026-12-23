@@ -25,8 +25,8 @@ namespace BatteryWidget
         public bool SolidIcons => TaskbarMode && _look == "fill";
         /// <summary>How big the screen button's icon is in the taskbar, next to device icons of the same kind.</summary>
         public float TaskbarIconPx => !TaskbarMode || Tb == null ? 0 : _look == "rings" ? Math.Max(18 * Dpi, _d * 0.92f) * 0.7f : Math.Min(Math.Max(18 * _u, _iconPx), Tb.Thickness - 2 * Dpi - 8 * _u);
-        /// <summary>The recycle bin next to it: drawn again when the size of the icons here changes.</summary>
-        void SyncBin() { if (TaskbarMode && Math.Abs(_binPx - TaskbarIconPx) > 0.01f) { _binPx = TaskbarIconPx; Suite?.Bin?.Relayout(); } }
+        /// <summary>The recycle bin and the streaming button next to it: drawn again when the size of the icons here changes.</summary>
+        void SyncBin() { if (TaskbarMode && Math.Abs(_binPx - TaskbarIconPx) > 0.01f) { _binPx = TaskbarIconPx; Suite?.SyncIcons(); } }
         float _binPx;
         /// <summary>The color of what's in the bin: the same as a full battery.</summary>
         public Color BinContent(Color? icon) => icon.HasValue && C.Str("ring_mode", "level") == "icon" ? icon.Value : RingColor(new Reading("bin", "", "bin", 100));

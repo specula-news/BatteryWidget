@@ -1,0 +1,46 @@
+// The streaming button: the invite link, the sealing (the same as the page's), the button, its place, its menus and the counting of messages.
+using System; using System.Collections.Generic; using System.Drawing; using System.Linq; using System.Reflection; using System.Windows.Forms; using BatteryWidget;
+static class ST {
+  static int bad, n;
+  static void Ok(bool ok, string what) { n++; if (!ok) { bad++; Console.WriteLine("FAIL " + what); } }
+  static FieldInfo F(object o, string name) { for (var t = o.GetType(); t != null; t = t.BaseType) { var f = t.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly); if (f != null) return f; } throw new Exception(name); }
+  static Cfg Mk(Dictionary<string, object> def, params object[] kv) { var d = Cfg.DeepCopy(def); for (int i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return new Cfg(d, "/tmp/st-unused.json") { Persist = false }; }
+  static ChatMsg M(string id, double at, bool mine = false) => new ChatMsg { Id = id, At = at, Name = "Anna", Text = "hello " + id, Mine = mine };
+  [STAThread] static int Main() {
+    Application.SetCompatibleTextRenderingDefault(false);
+    var l = StreamLink.Parse(" https://example.com/streaming/index.html?x=1#r=abcdefghijklmnopqrstuvwx&k=a%2Bb%2F&n=Bo&a=share ");
+    Ok(l != null && l.Base == "https://example.com/streaming/" && l.Key == "a+b/" && l.Invite == "https://example.com/streaming/#r=abcdefghijklmnopqrstuvwx&k=a%2Bb%2F", "the link: " + l?.Invite);
+    Ok(l.Page("Åsa & Bo", "dev1", true) == l.Invite + "&n=%C3%85sa%20%26%20Bo&d=dev1&a=share", "the page's address " + l.Page("Åsa & Bo", "dev1", true));
+    foreach (var b in new[] { null, "", "hej", "https://example.com/", "http://example.com/s/#r=abcdefghijklmnopqrstuvwx", "file:///c:/x#r=abcdefghijklmnopqrstuvwx", "javascript:alert(1)#r=abcdefghijklmnopqrstuvwx", "https://example.com/s/#r=short", "https://example.com/s/#k=abcdefghijklmnopqrstuvwx" }) Ok(StreamLink.Parse(b) == null, "not a link: " + b);
+    Ok(l.Room == "ff89d32a158f1db7e76828b7", "the same room as the page makes of it: " + l.Room);
+    var v = l.Unseal("c", "zHfib36SEQiKPip2gJzqCBD4h/kFLDy0OZ8FKtOm/ghxtExvAZ5xa2c8Y1eURHShOJPmnkb1AcLs9GWtJii+IYtZlH88KWx4MpjQo3PcB+y7ZGpe44mr+Nk+XEztDG9k9BKc9guGQ3sRiSCHwvx5nA=="); Ok(v != null && Cfg.S(v, "name") == "Åsa" && Cfg.S(v, "text") == "Hej 🍿", "what the page has sealed can be read");
+    string x = l.Seal("c", new Dictionary<string, object> { { "text", "åäö" } }); Ok(Cfg.S(l.Unseal("c", x), "text") == "åäö", "there and back"); Ok(l.Unseal("s", x) == null, "a message can't be used as something else");
+    var raw = Convert.FromBase64String(x); for (int i = 0; i < raw.Length; i += 7) { var c = (byte[])raw.Clone(); c[i] ^= 1; Ok(l.Unseal("c", Convert.ToBase64String(c)) == null, "changed at " + i); }
+    Ok(StreamLink.Parse("https://example.com/streaming/#r=abcdefghijklmnopqrstuvwy").Unseal("c", x) == null && l.Unseal("c", "") == null && l.Unseal("c", "???") == null && l.Unseal("c", null) == null, "another room, or rubbish");
+    // messages: a number, and none for what has been read or what I wrote
+    WidgetWindow.Dpi = 1; var sv = new StreamView(Mk(StreamView.Defaults(), "popups", false, "seen", 100.0));
+    sv.Arrived(M("old", 90)); Ok(sv.Unread == 0 && sv.Messages.Count == 1, "read before"); sv.Arrived(M("a", 110)); sv.Arrived(M("a", 110)); sv.Arrived(M("b", 111)); Ok(sv.Unread == 2 && sv.Messages.Count == 3, "two new, none twice: " + sv.Unread);
+    sv.Arrived(M("mine", 112, true)); Ok(sv.Unread == 0 && sv.C.Num("seen", 0) == 112, "I answered, so I have read them"); for (int i = 0; i < 150; i++) sv.Arrived(M("m" + i, 200 + i)); Ok(sv.Messages.Count == 100 && sv.Unread == 150, "a hundred are kept"); sv.Seen(); Ok(sv.Unread == 0, "read"); sv.Dispose();
+    // every look: the theme's color, red while streaming, a dot for new messages; next to the bin and never on top of anything
+    var rnd = new Random(3); WinUtil.SimTaskbar = new TaskbarInfo { Edge = "bottom", Rect = new Rectangle(0, 1032, 1920, 48) };
+    foreach (var look in BatteryView.Looks) for (int k = 0; k < 12; k++) {
+      Func<object> off = () => rnd.Next(2) == 0 ? (object)null : (double)(300 + rnd.Next(900));
+      var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_look", look[0], "theme", "Gold", "tb_offset", k == 0 ? null : off());
+      var s = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = false }, Bin = new BinView(Mk(BinView.Defaults(), "theme", "Gold", "tb_offset", k == 0 ? null : off())) { SimLight = false }, Stream = new StreamView(Mk(StreamView.Defaults(), "theme", "Gold", "show_labels", k % 3 == 1)) { SimLight = false } };
+      foreach (var w in s.Widgets) w.Suite = s; s.Battery.OnReadings(Demo.Readings()); s.Bin.Show(Demo.Bin); s.Bin.Relayout(); s.Stream.Relayout();
+      double at = s.TaskbarSlot(s.Stream, WinUtil.SimTaskbar).Value; int len = s.Stream.LayoutSize.Width;
+      foreach (var w in new WidgetWindow[] { s.Battery, s.Bin }) { double o = w.C.NumOrNull("tb_offset") ?? s.TaskbarSlot(w, WinUtil.SimTaskbar).Value; bool own = w.C.NumOrNull("tb_offset") == null || true; Ok(at + len <= o || at >= o + w.LayoutSize.Width, look[0] + ": not on top of " + w.GetType().Name + ": " + at + "+" + len + ", " + o + "+" + w.LayoutSize.Width); }
+      if (k == 0) {
+        Func<int[]> col = () => { using (var b = s.Stream.RenderToBitmap()) { int gold = 0, red = 0, white = 0; for (int y = 0; y < b.Height; y++) for (int q = 16; q < b.Width; q++) { var p = b.GetPixel(q, y); if (p.R > 200 && p.G > 200 && p.B > 190) white++; else if (p.R > p.G + 60 && Math.Abs(p.G - p.B) < 25) red++; else if (p.R > p.B + 60 && p.G > p.B + 40) gold++; } return new[] { gold, red, white }; } };
+        var idle = col(); var live = F(s.Stream, "<Live>k__BackingField"); live.SetValue(s.Stream, true); var on = col(); F(s.Stream, "<Unread>k__BackingField").SetValue(s.Stream, 3); var dot = col();
+        Ok(idle[0] > 20 && idle[1] == 0 && idle[2] == 0, look[0] + ": gold when idle " + string.Join(" ", idle)); Ok(on[1] > 8 && on[0] == 0, look[0] + ": red when streaming " + string.Join(" ", on)); Ok(dot[2] > 10, look[0] + ": a dot when somebody wrote " + string.Join(" ", dot)); }
+      foreach (var w in s.Widgets.ToList()) w.Dispose(); }
+    // menus
+    { var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar"); var s = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = false }, Stream = new StreamView(Mk(StreamView.Defaults())) { SimLight = false } }; foreach (var w in s.Widgets) w.Suite = s; s.Battery.OnReadings(Demo.Readings());
+      Func<bool, List<string>> menu = c => { var m = s.Stream.NewMenu(); s.Stream.FillMenu(m, c); return m.Items.OfType<ToolStripMenuItem>().Select(i => i.Text + (i.Enabled ? "" : " -")).ToList(); };
+      Ok(string.Join("|", menu(true)) == "Set up streaming…|Hide this button", "before it is set up: " + string.Join("|", menu(true)));
+      F(s.Stream, "_link").SetValue(s.Stream, l); Ok(string.Join("|", menu(true)) == "Nobody is in the room -|Share my screen|Open the room|Write a message…|Copy the invite link|Pop up when somebody writes|Room and name…|Hide this button", "then: " + string.Join("|", menu(true)));
+      F(s.Stream, "_there").SetValue(s.Stream, true); Ok(menu(true).Contains("Share my screen -"), "the page is open: not a second one"); Ok(menu(false).Contains("Look") && menu(false).Contains("Position"), "the tray menu has the rest");
+      var tray = new ContextMenuStrip(); s.FillTray(tray); Ok(tray.Items.OfType<ToolStripMenuItem>().Count(i => i.Text == "Streaming") == 2, "the tray menu has its switch and its menu"); s.Stream.Dispose(); s.Battery.Dispose(); }
+    Console.WriteLine((bad == 0 ? "PASS " : "FAILED " + bad + " of ") + n + " checks"); return bad == 0 ? 0 : 1;
+  } }

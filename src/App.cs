@@ -79,6 +79,7 @@ namespace BatteryWidget
         public AlwaysOnTop Pin;
         public WeatherView Weather;
         public BinView Bin;
+        public StreamView Stream;
         public NotifyIcon Tray;
         readonly bool _demo;
         /// <summary>Runs work from other threads on the UI thread – always exists, even when a widget is switched off.</summary>
@@ -106,7 +107,8 @@ namespace BatteryWidget
             if (!_demo) Pin.Start();
             if (Cfg.Bool("show_system", true)) WidgetWindow.Later(50, StartSystem);
             if (Cfg.Bool("show_weather", true)) WidgetWindow.Later(120, StartWeather);
-            if (BinOn) WidgetWindow.Later(200, StartBin);                   // last: it takes the first free spot in the taskbar
+            if (BinOn) WidgetWindow.Later(200, StartBin);                   // these two last: they take the first free spot in the taskbar
+            if (StreamOn) WidgetWindow.Later(280, StartStream);
             if (!_demo && Cfg.Bool("update_check", true)) WidgetWindow.Later(12000, () => CheckUpdates(false));   // quietly, in the background
         }
 
@@ -139,6 +141,22 @@ namespace BatteryWidget
         public void StopBin() { var w = Bin; Bin = null; if (w == null) return; w.Shutdown(); w.Close(); w.Dispose(); }
         public void SetBin(bool on) { Cfg["show_bin"] = on; Cfg.Save(); if (on) StartBin(); else StopBin(); }
 
+        /// <summary>The streaming button, too.</summary>
+        public bool StreamOn => Cfg["show_stream"] is bool b ? b : Cfg.Str("mode") == "taskbar";
+        public void StartStream()
+        {
+            if (Stream != null) return;
+            var sc = Cfg.Load("Streaming.json", StreamView.Defaults());
+            if (_demo) { sc.Persist = false; sc["link"] = ""; }
+            if (sc.NumOrNull("v") == null) { sc["v"] = 1; if (Cfg.Bool("link_themes", true)) foreach (var k in Shared) sc[k] = Cfg[k]; }
+            Stream = new StreamView(sc) { Suite = this }; sc.Save();
+            Stream.Start(); Stream.Connect();
+        }
+        public void StopStream() { var w = Stream; Stream = null; if (w == null) return; w.Shutdown(); w.Close(); w.Dispose(); }
+        public void SetStream(bool on) { Cfg["show_stream"] = on; Cfg.Save(); if (on) StartStream(); else StopStream(); }
+        /// <summary>The icons next to the battery widget go with the size and color of the ones in it.</summary>
+        public void SyncIcons() { Bin?.Relayout(); Stream?.Relayout(); }
+
         // ---- updates (GitHub releases tagged vX.Y.Z) ------------------------------------------------
         void SetUpdateSource()
         {
@@ -170,7 +188,7 @@ namespace BatteryWidget
             }) { IsBackground = true }.Start();
         }
 
-        public bool IsOn(WidgetWindow w) => w is BatteryView ? Cfg.Bool("show_battery", true) : w is WeatherView ? Cfg.Bool("show_weather", true) : w is BinView ? BinOn : Cfg.Bool("show_system", true);
+        public bool IsOn(WidgetWindow w) => w is BatteryView ? Cfg.Bool("show_battery", true) : w is WeatherView ? Cfg.Bool("show_weather", true) : w is BinView ? BinOn : w is StreamView ? StreamOn : Cfg.Bool("show_system", true);
 
         public static Cfg LoadSystemCfg()
         {
@@ -214,7 +232,7 @@ namespace BatteryWidget
 
         public void ToggleVisible()
         {
-            var ws = new WidgetWindow[] { Battery, System, Weather, Bin }.Where(w => w != null && IsOn(w) && w.IsHandleCreated).ToList();
+            var ws = new WidgetWindow[] { Battery, System, Weather, Bin, Stream }.Where(w => w != null && IsOn(w) && w.IsHandleCreated).ToList();
             bool show = !ws.Any(w => w.Visible);
             foreach (var w in ws) w.Visible = show;
         }
@@ -249,6 +267,7 @@ namespace BatteryWidget
             Menus.Item(it, "System monitor", () => SetSystem(!Cfg.Bool("show_system", true)), Cfg.Bool("show_system", true));
             Menus.Item(it, "Weather", () => SetWeather(!Cfg.Bool("show_weather", true)), Cfg.Bool("show_weather", true));
             Menus.Item(it, "Recycle bin", () => SetBin(!BinOn), BinOn);
+            Menus.Item(it, "Streaming", () => SetStream(!StreamOn), StreamOn);
         }
 
         void UpdateItems(ToolStripItemCollection it, Theme t)
@@ -304,6 +323,12 @@ namespace BatteryWidget
                 var tmpb = new ContextMenuStrip(); Bin.FillMenu(tmpb, false);
                 foreach (var x in tmpb.Items.Cast<ToolStripItem>().ToList()) bm.DropDownItems.Add(x);
             }
+            if (Stream != null)
+            {
+                var sm = Menus.Sub(it, "Streaming", t);
+                var tmps = new ContextMenuStrip(); Stream.FillMenu(tmps, false);
+                foreach (var x in tmps.Items.Cast<ToolStripItem>().ToList()) sm.DropDownItems.Add(x);
+            }
             if (System != null)
             {
                 var s = Menus.Sub(it, "System monitor", t);
@@ -336,7 +361,7 @@ namespace BatteryWidget
         }
 
         // ---- one theme for all widgets (or each its own) ------------------------------------------------
-        public IEnumerable<WidgetWindow> Widgets => new WidgetWindow[] { Battery, System, Weather, Bin }.Where(w => w != null && !w.IsDisposed);
+        public IEnumerable<WidgetWindow> Widgets => new WidgetWindow[] { Battery, System, Weather, Bin, Stream }.Where(w => w != null && !w.IsDisposed);
         static readonly string[] Shared = { "theme", "accent", "blend" };
         public void ThemeChanged(WidgetWindow src, string key, object value)
         {
@@ -362,6 +387,7 @@ namespace BatteryWidget
             if (w is SystemView) return new Point(cx - s.Width - gap, cy - s.Height / 2);
             if (w is WeatherView) return new Point(cx + gap, cy - s.Height / 2);
             if (w is BinView) return new Point(cx - s.Width / 2, cy + (int)(240 * WidgetWindow.Dpi));
+            if (w is StreamView) return new Point(cx - s.Width / 2, cy + (int)(330 * WidgetWindow.Dpi));
             return new Point(cx - s.Width / 2, cy + (int)(170 * WidgetWindow.Dpi));
         }
 
@@ -369,10 +395,10 @@ namespace BatteryWidget
         public double? TaskbarSlot(WidgetWindow w, TaskbarInfo tb)
         {
             double run = w.TrayOffset(tb), gap = 6 * WidgetWindow.Dpi;
-            if (w is BinView)                                              // the first gap from the clock that's wide enough
+            if (w is IconView)                                             // the first gap from the clock that's wide enough; the streaming button after the bin
             {
                 int size = tb.Horizontal ? w.LayoutSize.Width : w.LayoutSize.Height;
-                foreach (var o in Widgets.Where(x => x != w && x.TaskbarMode && IsOn(x) && x.LayoutSize.Width > 10)
+                foreach (var o in Widgets.Where(x => x != w && x.TaskbarMode && IsOn(x) && x.LayoutSize.Width > 10 && (x.C.NumOrNull("tb_offset") != null || !(x is IconView) || (x is BinView && w is StreamView)))
                                          .Select(x => new { Off = x.C.NumOrNull("tb_offset") ?? TaskbarSlot(x, tb) ?? run, Len = tb.Horizontal ? x.LayoutSize.Width : x.LayoutSize.Height }).OrderBy(x => x.Off))
                     if (o.Off < run + size + gap && o.Off + o.Len + gap > run) run = o.Off + o.Len + gap;
                 return run;
@@ -435,7 +461,7 @@ namespace BatteryWidget
         }
 
         // ---- leaving ---------------------------------------------------------------------------------------
-        public void SaveAll() { Cfg.Save(); Battery?.Save(); System?.Save(); Weather?.Save(); Bin?.Save(); }
+        public void SaveAll() { Cfg.Save(); Battery?.Save(); System?.Save(); Weather?.Save(); Bin?.Save(); Stream?.Save(); }
 
         public void RestartAll(string args = "--restarted")
         {
@@ -447,7 +473,7 @@ namespace BatteryWidget
         public void QuitAll()
         {
             SaveAll();
-            foreach (var w in new WidgetWindow[] { Bin, Weather, System, Battery }) if (w != null) try { w.Shutdown(); } catch { }
+            foreach (var w in new WidgetWindow[] { Stream, Bin, Weather, System, Battery }) if (w != null) try { w.Shutdown(); } catch { }
             try { Pin?.Dispose(); } catch { }                                 // pinned windows go back to normal
             if (Tray != null) { Tray.Visible = false; Tray.Dispose(); }
             Application.DoEvents();
