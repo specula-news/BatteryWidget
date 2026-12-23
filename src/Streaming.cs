@@ -154,6 +154,7 @@ namespace BatteryWidget
         }
 
         // ---- menu ----------------------------------------------------------------------------------
+        protected override void Settings(ToolStripItemCollection it, Theme t) => LookMenus(it, t, null, "Show who is streaming");
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
             var t = MenuTheme; var it = menu.Items;
@@ -170,9 +171,9 @@ namespace BatteryWidget
                 Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
                 Menus.Item(it, "Room and name…", SetUp);
             }
-            if (common) { Menus.Sep(it); Menus.Item(it, "Hide this button", () => Suite?.SetStream(false)); return; }
             Menus.Sep(it);
-            LookMenus(it, t, null, "Show who is streaming");
+            if (common) { MenuSub(it, t); Menus.Item(it, "Hide this button", () => Suite?.SetStream(false)); }
+            else Settings(it, t);
         }
     }
 

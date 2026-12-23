@@ -1,5 +1,5 @@
 // RecycleBin.cs – Windows' Recycle Bin as a small widget, made for the taskbar: shows whether it's full, a click opens it,
-// a right-click offers Empty and Open, and files dropped on it go into it. Its settings are in the tray icon's menu.
+// a right-click offers Empty, Open and Menu (its settings), and files dropped on it go into it.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -236,7 +236,14 @@ namespace BatteryWidget
             for (int i = 0; i < BinIcons.Names.Length; i++) { int v = i; Menus.Item(it, BinIcons.Names[i] + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, MenuIcon(v, t)); }
         }
 
-        /// <summary>A right-click on the bin: just the two things you do with it. All its settings are in the tray icon's menu.</summary>
+        protected override void Settings(ToolStripItemCollection it, Theme t)
+        {
+            bool ask = C.Bool("ask", true);
+            Menus.Item(it, "Ask before emptying", () => Set("ask", !ask), ask);
+            LookMenus(it, t, () => IconItems(Menus.Sub(it, "Icon", t).DropDownItems, t), "Show number and size");
+        }
+
+        /// <summary>A right-click on the bin: the two things you do with it, and the menu with everything else.</summary>
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
             var t = MenuTheme; var it = menu.Items; bool ask = C.Bool("ask", true);
@@ -244,15 +251,15 @@ namespace BatteryWidget
             {
                 Menus.Item(it, "Empty", EmptyBin, null, (State.Full || !State.Known) && !_busy);
                 Menus.Item(it, "Open", OpenBin);
+                MenuSub(it, t);
                 return;
             }
             Menus.Item(it, "Recycle Bin · " + (State.Full ? State.Count + ", " + State.Size : State.Count.ToLowerInvariant()), null, null, false);
             Menus.Sep(it);
             Menus.Item(it, "Open Recycle Bin", OpenBin);
             Menus.Item(it, ask ? "Empty Recycle Bin…" : "Empty Recycle Bin", EmptyBin, null, (State.Full || !State.Known) && !_busy);
-            Menus.Item(it, "Ask before emptying", () => Set("ask", !ask), ask);
             Menus.Sep(it);
-            LookMenus(it, t, () => IconItems(Menus.Sub(it, "Icon", t).DropDownItems, t), "Show number and size");
+            Settings(it, t);
         }
     }
 }

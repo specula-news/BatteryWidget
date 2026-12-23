@@ -110,7 +110,18 @@ namespace BatteryWidget
         protected void Set(string key, object value) { C[key] = value; Save(); InvalidateTheme(); Relayout(); Suite?.ThemeChanged(this, key, value); }
         void SetMode(string mode) { if (C.Str("mode") == mode) return; C["mode"] = mode; C["tb_offset"] = null; Save(); Suite?.RestartAll(); }
 
-        /// <summary>Show as, Theme, Look and Position. labels: what "Show …" is called here, or null.</summary>
+        /// <summary>The button's own settings: in "Menu" when it is right-clicked, and in the tray icon's menu.</summary>
+        protected abstract void Settings(ToolStripItemCollection it, Theme t);
+        /// <summary>The line "Menu" in a right-click on the button: its settings, and what every widget has in its menu.</summary>
+        protected void MenuSub(ToolStripItemCollection it, Theme t)
+        {
+            var m = Menus.Sub(it, "Menu", t).DropDownItems;
+            Settings(m, t);
+            if (Suite == null) return;
+            Menus.Sep(m); Suite.FillCommon(m, t);
+        }
+
+        /// <summary>Show as, Theme, Look, Position and the lock. labels: what "Show …" is called here, or null.</summary>
         protected void LookMenus(ToolStripItemCollection it, Theme t, Action afterTheme, string labels)
         {
             var mode = Menus.Sub(it, "Show as", t);
@@ -148,7 +159,7 @@ namespace BatteryWidget
             }
             else foreach (var p in new[] { new[] { "wallpaper", "Part of the wallpaper (behind desktop icons)" }, new[] { "bottom", "On the desktop (behind windows)" }, new[] { "normal", "Normal" }, new[] { "top", "Always on top" } })
                 { string k = p[0]; Menus.Item(pi, p[1], () => { C["stacking"] = k; Save(); Suite?.RestartAll(); }, C.Str("stacking", "bottom") == k); }
-            Menus.Item(pi, "Lock position", () => Set("locked", !C.Bool("locked")), C.Bool("locked"));
+            Menus.Item(it, "Lock position", () => Set("locked", !C.Bool("locked")), C.Bool("locked"));
         }
     }
 }

@@ -25,10 +25,10 @@ earlier (Python) version.
   °C/°F, wind in m/s, km/h or mph. Forecast from Open-Meteo (free, no account).
 - **Screen-off timer** – the screen button; a pop-up confirms the new time.
 - **Recycle bin** – shows whether it is full. Click to open it, right-click for *Empty* and *Open*, drop files on it to throw them away.
-  Its icon goes with the ones in the battery widget. Six icons and the other settings: right-click the tray icon → *Recycle bin*.
+  Its icon goes with the ones in the battery widget. Six icons, *Lock position* and the other settings: right-click → *Menu*.
 - **Streaming** – a button that opens your own streaming page (hosted on Li'Server) to share the screen with friends. It is red
   while you stream. When somebody writes in the room, the message pops up in the corner and you can answer there. Click it once
-  to paste the invite link. Off: right-click → *Hide this button*.
+  to paste the invite link. *Lock position* and the look: right-click → *Menu*. Off: right-click → *Hide this button*.
 - **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 
