@@ -72,7 +72,7 @@ static class L {
     WinUtil.SimTaskbar = new TaskbarInfo { Edge = "bottom", Rect = new Rectangle(0, 1032, 1920, 48) };
     foreach (bool light in new[] { false, true }) foreach (var look in BatteryView.Looks) for (int v = -1; v <= BinIcons.Names.Length + 7; v++) foreach (bool full in new[] { false, true }) {
       var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_look", look[0]);
-      var suite = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = light }, Bin = new BinView(Mk(BinView.Defaults(), "icon", v, "style", "icon")) { SimLight = light } };
+      var suite = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = light }, Bin = new BinView(Mk(BinView.Defaults(), "icon", v)) { SimLight = light } };
       foreach (var x in suite.Widgets) x.Suite = suite;
       suite.Battery.OnReadings(Demo.Readings()); suite.Bin.Show(new BinState { Known = true, Items = full ? 3 : 0 }); suite.Bin.Relayout();
       if (look[0] == "fill") continue; string id = look[0] + ", bin " + v + (full ? " full" : " empty") + (light ? " light" : ""); var ic = Rectangle.Round(Get<RectangleF>(suite.Bin, "_icon"));
@@ -82,31 +82,22 @@ static class L {
       if (v == 0) { var m = Get<RectangleF?>(suite.Battery, "MoonRect").Value; float px = suite.Battery.TaskbarIconPx; var c2 = look2(suite.Battery, Rectangle.Round(new RectangleF(m.X + (m.Width - px) / 2, m.Y + (m.Height - px) / 2, px, px))); Ok(c2[0] == 0, id + ": the screen button can be clicked everywhere: " + string.Join(" ", c2)); }
       if (v == 0 && !light) {                                              // a right-click: Empty and Open, nothing else
         var rm = suite.Bin.NewMenu(); suite.Bin.FillMenu(rm, true); Ok(string.Join(",", rm.Items.Cast<ToolStripItem>().Select(i => i.Text)) == "Empty,Open", "right-click on the bin"); Ok(rm.Items[0].Enabled == full && rm.Items[1].Enabled, "Empty only when there is something");
-        var tm = suite.Bin.NewMenu(); suite.Bin.FillMenu(tm, false); var icons = tm.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Icon").DropDownItems; Ok(icons.Count == BinIcons.Names.Length + 3 && icons.OfType<ToolStripMenuItem>().Count(i => i.Text.EndsWith("✓")) == 1, "the icons in the tray menu");
-        icons.OfType<ToolStripMenuItem>().First(i => i.Text == "Basket").PerformClick(); Ok(suite.Bin.C.Int("icon", 0) == 3, "choosing an icon"); int wide = suite.Bin.LayoutSize.Width; icons.OfType<ToolStripMenuItem>().First(i => i.Text.StartsWith("Like the devices")).PerformClick(); Ok(suite.Bin.C.Str("style") == "device" && suite.Bin.LayoutSize.Width != wide, "like the devices: " + wide + " " + suite.Bin.LayoutSize.Width); 
+        var tm = suite.Bin.NewMenu(); suite.Bin.FillMenu(tm, false); var icons = tm.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Icon").DropDownItems; Ok(icons.Count == BinIcons.Names.Length && icons.OfType<ToolStripMenuItem>().Count(i => i.Text.EndsWith("✓")) == 1, "the icons in the tray menu");
+        icons.OfType<ToolStripMenuItem>().First(i => i.Text == "Basket").PerformClick(); Ok(suite.Bin.C.Int("icon", 0) == 3, "choosing an icon");
         var bm = suite.Battery.NewMenu(); suite.Battery.FillMenu(bm, true); var th = bm.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Theme").DropDownItems.OfType<ToolStripMenuItem>().ToList();
         Ok(th.First(i => i.Text == "Icons").DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Text == "Recycle bin") && th.First(i => i.Text == "Icon colors").DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Text == "Recycle bin…"), "the bin is with the other icons"); }
       foreach (var x in suite.Widgets.ToList()) x.Dispose();
     }
     WinUtil.SimTaskbar = null;
-    // the bin as one more device: every look, taskbar and size
-    int parts = 0;
-    foreach (float dpi in new[] { 1f, 1.25f, 1.5f, 2f }) foreach (int thick in new[] { 30, 40, 48, 60, 96 }) foreach (double bs in new[] { 0.8, 1, 1.5 }) foreach (double scale in new[] { 0.8, 1, 1.5 }) foreach (var look in BatteryView.Looks) {
-      WidgetWindow.Dpi = dpi; int T = (int)(thick * dpi); WinUtil.SimTaskbar = new TaskbarInfo { Edge = "bottom", Rect = new Rectangle(0, 2000 - T, 3000, T) };
-      var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_look", look[0], "scale", bs);
-      var suite = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = false }, Bin = new BinView(Mk(BinView.Defaults(), "scale", scale, "icon", rnd.Next(6))) { SimLight = false } }; foreach (var x in suite.Widgets) x.Suite = suite;
-      suite.Battery.OnReadings(Demo.Readings()); long items = new long[] { 0, 7, 999, 54321, 2000000 }[rnd.Next(5)]; suite.Bin.Show(new BinState { Known = true, Items = items }); suite.Bin.Relayout();
-      string id = "bin like " + look[0] + " dpi " + dpi + " bar " + thick + " sizes " + bs + " " + scale + " items " + items; var c = Get<List<Cell>>(suite.Bin, "Cells").Single();
-      Ok(c.R.Right <= suite.Bin.LayoutSize.Width && suite.Bin.LayoutSize.Height == T && c.R.Width > 7 * dpi, id + ": inside");
-      using (var b = suite.Bin.RenderToBitmap()) { var key = Color.FromArgb(255, Get<Color>(suite.Bin, "Key")).ToArgb(); int cut = 0, ink = 0; for (int x = 0; x < b.Width; x++) { if (b.GetPixel(x, 0).ToArgb() != key || b.GetPixel(x, T - 1).ToArgb() != key) cut++; if (x >= c.R.X && Math.Abs(b.GetPixel(x, T / 2).R - 32) > 20) ink++; } for (int y = 0; y < T; y++) if (b.GetPixel(b.Width - 1, y).ToArgb() != key) cut++; Ok(cut == 0, id + ": not cut off: " + cut); parts++; }
-      foreach (var x in suite.Widgets.ToList()) x.Dispose(); }
+    // the look changes, the bin's icon goes with it: gray and white when empty, the color of the batteries when full, never the red of a low one
     WidgetWindow.Dpi = 1; WinUtil.SimTaskbar = new TaskbarInfo { Edge = "bottom", Rect = new Rectangle(0, 1032, 1920, 48) };
-    foreach (var look in BatteryView.Looks) {                              // the look changes, the bin goes with it; gold when full, like the batteries; never the red of a low battery
-      var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_look", "rings", "theme", "Gold"); var suite = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = false }, Bin = new BinView(Mk(BinView.Defaults(), "theme", "Gold")) { SimLight = false } }; foreach (var x in suite.Widgets) x.Suite = suite;
+    foreach (var look in BatteryView.Looks) for (int v = 0; v < BinIcons.Names.Length; v++) {
+      var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_look", "rings", "theme", "Gold"); var suite = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = false }, Bin = new BinView(Mk(BinView.Defaults(), "theme", "Gold", "icon", v, "style", "device")) { SimLight = false } }; foreach (var x in suite.Widgets) x.Suite = suite;
       suite.Battery.OnReadings(Demo.Readings().Take(1).ToList()); var m = suite.Battery.NewMenu(); suite.Battery.FillMenu(m, true); m.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Look").DropDownItems.OfType<ToolStripMenuItem>().First(i => i.Text == look[1]).PerformClick();
       Func<int[]> colors = () => { using (var b = suite.Bin.RenderToBitmap()) { int gold = 0, red = 0; for (int y = 0; y < 48; y++) for (int x = 0; x < b.Width; x++) { var p = b.GetPixel(x, y); if (p.R > p.B + 35 && p.G > p.B + 15) gold++; else if (p.R > p.G + 60) red++; } return new[] { gold, red, b.Width }; } };
-      suite.Bin.Show(new BinState { Known = true }); var e = colors(); suite.Bin.Show(new BinState { Known = true, Items = 12 }); var f = colors(); Ok(e[0] == 0 && e[1] == 0 && f[0] > 25 && f[1] == 0, look[0] + ": colors empty " + string.Join(" ", e) + ", full " + string.Join(" ", f));
-      Ok(Get<List<Cell>>(suite.Bin, "Cells").Single().R.Width == Get<RectangleF>(suite.Bin, "_part").Width, look[0] + ": the bin follows the look");
+      suite.Bin.Show(new BinState { Known = true }); var e = colors(); suite.Bin.Show(new BinState { Known = true, Items = 12 }); var f = colors(); string id = look[0] + ", " + BinIcons.Names[v];
+      Ok(e[0] == 0 && e[1] == 0 && f[0] > 15 && f[1] == 0, id + ": colors empty " + string.Join(" ", e) + ", full " + string.Join(" ", f));
+      var ic = Get<RectangleF>(suite.Bin, "_icon"); Ok(Math.Abs(ic.Width - suite.Battery.TaskbarIconPx) <= 0.51f, id + ": as big as the others"); Ok(e[2] == f[2] && e[2] <= ic.Width + 50, id + ": only the icon, no battery or number: " + e[2]);
       foreach (var x in suite.Widgets.ToList()) x.Dispose(); }
     WinUtil.SimTaskbar = null;
     // texts and rules

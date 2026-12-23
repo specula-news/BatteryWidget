@@ -198,7 +198,6 @@ namespace BatteryWidget
         // ---- colors ---------------------------------------------------------------------------------
         public void IconSpec(Reading r, out int variant, out Color? color)
         {
-            if (r is BinReading bin) { variant = bin.Variant; color = bin.Color; return; }
             var o = Cfg.SubDict(C.Dict("overrides"), r.Key);
             var iv = C.Dict("icon_variants");
             double? v = Cfg.N(o, "variant") ?? Cfg.N(iv, r.Kind);
@@ -218,7 +217,7 @@ namespace BatteryWidget
         Color RingColor(Reading r)
         {
             int thr = Math.Max(C.Int("low_threshold", 15), 10);
-            if (r.Percent.HasValue && r.Online && !r.Charging && r.Percent <= thr && !(r is BinReading)) return Pal.Bad;
+            if (r.Percent.HasValue && r.Online && !r.Charging && r.Percent <= thr) return Pal.Bad;
             switch (C.Str("ring_mode", "level"))
             {
                 case "accent": return Pal.Accent;
@@ -392,8 +391,7 @@ namespace BatteryWidget
             int variant; Color? custom;
             IconSpec(r, out variant, out custom);
             var ic = custom ?? Draw.A(Pal.Text, (int)(Pal.Text.A * 0.92));
-            if (r is BinReading bin) BinIcons.Paint(g, RectangleF.Inflate(box, -inset, -inset), ic, RingColor(r), variant, bin.Full);
-            else Draw.DeviceIcon(g, r.Kind, RectangleF.Inflate(box, -inset, -inset), Fade(ic, alpha), variant);
+            Draw.DeviceIcon(g, r.Kind, RectangleF.Inflate(box, -inset, -inset), Fade(ic, alpha), variant);
             if (r.Charging && r.Online)
             {
                 float b = box.Width * 0.44f;
@@ -409,7 +407,6 @@ namespace BatteryWidget
             var small = Fonts.Get(_fp * 0.62f, FontStyle.Regular, true);
             string num, sign = "", pre = "";
             if (r.Kind == "__scan__") { num = "Scan"; big = Fonts.Get(_fp * 0.78f, FontStyle.Regular, false, true); }
-            else if (r is BinReading bin) num = bin.Number;
             else if (r.Percent == null) num = "–";
             else { num = r.Percent.ToString(); sign = "%"; pre = r.Approx ? "~" : ""; }
             float wPre = pre != "" ? Fonts.Width(g, pre, small) : 0;
@@ -514,7 +511,7 @@ namespace BatteryWidget
             Save();
             InvalidateTheme();
             Relayout();
-            if (TaskbarMode) Suite?.Bin?.Relayout();                        // drawn like the devices here
+            if (TaskbarMode) Suite?.Bin?.Relayout();                        // its icon goes with the ones here
             Suite?.ThemeChanged(this, key, value);
         }
 

@@ -25,9 +25,14 @@ namespace BatteryWidget
         public bool SolidIcons => TaskbarMode && _look == "fill";
         /// <summary>How big the screen button's icon is in the taskbar, next to device icons of the same kind.</summary>
         public float TaskbarIconPx => !TaskbarMode || Tb == null ? 0 : _look == "rings" ? Math.Max(18 * Dpi, _d * 0.92f) * 0.7f : Math.Min(Math.Max(18 * _u, _iconPx), Tb.Thickness - 2 * Dpi - 8 * _u);
+        /// <summary>The recycle bin next to it: drawn again when the size of the icons here changes.</summary>
+        void SyncBin() { if (TaskbarMode && Math.Abs(_binPx - TaskbarIconPx) > 0.01f) { _binPx = TaskbarIconPx; Suite?.Bin?.Relayout(); } }
+        float _binPx;
+        /// <summary>The color of what's in the bin: the same as a full battery.</summary>
+        public Color BinContent(Color? icon) => icon.HasValue && C.Str("ring_mode", "level") == "icon" ? icon.Value : RingColor(new Reading("bin", "", "bin", 100));
 
-        static string Num(Reading r) => r is BinReading b ? b.Number : r.Percent == null ? "–" : r.Percent.Value.ToString();
-        bool IsLow(Reading r) => !(r is BinReading) && r.Percent.HasValue && r.Online && !r.Charging && r.Percent <= C.Int("low_threshold", 15);
+        static string Num(Reading r) => r.Percent == null ? "–" : r.Percent.Value.ToString();
+        bool IsLow(Reading r) => r.Percent.HasValue && r.Online && !r.Charging && r.Percent <= C.Int("low_threshold", 15);
         Font LookFont(float px) => Fonts.Get(px * _u, FontStyle.Regular, true, true);
         /// <summary>The one to charge next: the lowest that's on (else the lowest known).</summary>
         static Reading Lowest(List<Reading> items) =>
@@ -43,13 +48,14 @@ namespace BatteryWidget
             _u = Math.Max(0.55f * Dpi, Math.Min(_u, (T - 4 * Dpi) / size[0]));
             float u = _u, x = 8 * Dpi + grip;
             _iconPx = size[1] * u;
+            Func<Reading, bool> plug = r => r.Charging && r.Online;
             if (_look == "rows")
             {
-                float h = 19 * u, top = (T - 2 * h - u) / 2;
+                var f = LookFont(13); float sign = Fonts.Width(g, "%", Fonts.Get(9 * u, FontStyle.Regular, true)) + u, h = 19 * u, top = (T - 2 * h - u) / 2;
                 for (int i = 0; i < items.Count; i += 2)
                 {
                     var col = items.Skip(i).Take(2).ToList();
-                    float w = col.Max(r => CellWidth(g, r));
+                    float w = col.Max(r => 21 * u + Fonts.Width(g, Num(r), f) + (r.Percent == null ? 0 : sign) + (plug(r) ? 12 * u : 0));
                     for (int k = 0; k < col.Count; k++) AddCell(new RectangleF(x, items.Count == 1 ? (T - h) / 2 : top + k * (h + u), w, h), col[k]);
                     x += w + 12 * u;
                 }
@@ -68,10 +74,19 @@ namespace BatteryWidget
             }
             else
             {
-                float gap = (_look == "line" ? 8 : _look == "fill" || _look == "gauges" ? 13 : _look == "segments" ? 15 : _look == "capsules" ? 6 : 14) * u;
+                float gap = 14 * u;
                 foreach (var r in items)
                 {
-                    float w = CellWidth(g, r);
+                    float w = 30 * u, n;
+                    switch (_look)
+                    {
+                        case "line": gap = 8 * u; w = Math.Max(38 * u, 26 * u + (IsLow(r) ? 3 * u + Fonts.Width(g, Num(r), LookFont(13)) : plug(r) ? 12 * u : 0)); break;
+                        case "battery": w = 67 * u; break;
+                        case "fill": gap = 13 * u; break;
+                        case "segments": gap = 15 * u; w = 54 * u + (plug(r) ? 14 * u : 0); break;
+                        case "capsules": gap = 6 * u; w = 43 * u + Fonts.Width(g, Num(r), LookFont(14)) + (plug(r) ? 13 * u : 0); break;
+                        case "gauges": gap = 13 * u; n = Fonts.Width(g, Num(r), LookFont(12)) + (plug(r) ? 8 * u : 0); w = 11 * u + Math.Max(18 * u, n); break;
+                    }
                     AddCell(new RectangleF(x, 0, w, T), r);
                     x += w + gap;
                 }
@@ -85,47 +100,6 @@ namespace BatteryWidget
             if (grip > 0) GripRect = new RectangleF(3 * Dpi, T * 0.2f, grip - 2 * Dpi, T * 0.6f);
             return new SizeF(x + 8 * Dpi, T);
         }
-
-        /// <summary>How wide a device is in the chosen look.</summary>
-        float CellWidth(Graphics g, Reading r)
-        {
-            float u = _u, n; bool plug = r.Charging && r.Online;
-            switch (_look)
-            {
-                case "line": return Math.Max(38 * u, 26 * u + (IsLow(r) ? 3 * u + Fonts.Width(g, Num(r), LookFont(13)) : plug ? 12 * u : 0));
-                case "battery": return 67 * u;
-                case "rows": return 21 * u + Fonts.Width(g, Num(r), LookFont(13)) + (Sign(r) ? Fonts.Width(g, "%", Fonts.Get(9 * u, FontStyle.Regular, true)) + u : 0) + (plug ? 12 * u : 0);
-                case "segments": return 54 * u + (plug ? 14 * u : 0);
-                case "lowest": return 17 * u;
-                case "capsules": return 43 * u + Fonts.Width(g, Num(r), LookFont(14)) + (plug ? 13 * u : 0);
-                case "gauges": n = Fonts.Width(g, Num(r), LookFont(12)) + (plug ? 8 * u : 0); return 11 * u + Math.Max(18 * u, n);
-                case "rings": return _d + _gap + Fonts.Width(g, Num(r), Fonts.Get(_fp, FontStyle.Regular, true, true));
-            }
-            return 30 * u;
-        }
-        static bool Sign(Reading r) => r.Percent != null && !(r is BinReading);
-
-        // ---- the recycle bin next to it, drawn like one more device -----------------------------------
-        /// <summary>Changes when the bin has to be drawn again.</summary>
-        string BinLook => _look + "|" + _u + "|" + _d + "|" + _fp;
-        string _binLook;
-        void SyncBin() { if (TaskbarMode && _binLook != BinLook) { _binLook = BinLook; Suite?.Bin?.Relayout(); } }
-        /// <summary>How tall it is.</summary>
-        public float BinHeight => _look == "rings" ? _d : _look == "line" ? Tb.Thickness - 8 * _u : LookSize[_look][0] * _u;      // the line is always at the edge
-        public float BinWidth(Graphics g, BinReading b) => CellWidth(g, b);
-        public void PaintBin(Graphics g, BinReading b, RectangleF r) { if (_look == "rings") PaintChip(g, r, b); else PaintDevice(g, b, r); }
-        /// <summary>Where its icon is in that part.</summary>
-        public RectangleF BinIconBox(RectangleF r)
-        {
-            float u = _u, cy = r.Y + r.Height / 2, s = _look == "rings" ? _d : LookSize[_look][1] * u, x = r.X;
-            if (_look == "line") { x += (r.Width - s) / 2; cy -= 2.5f * u; }
-            else if (_look == "lowest") cy -= 3.5f * u;
-            else if (_look == "gauges") { x += 11 * u + (r.Width - 11 * u - s) / 2; cy -= 8 * u; }
-            else if (_look == "capsules") x += 9 * u;
-            return new RectangleF(x, cy - s / 2, s, s);
-        }
-        /// <summary>The color of what's in it: the same as a full battery.</summary>
-        public Color BinContent(Color? icon) => RingColor(new BinReading(new BinState { Known = true, Items = 1 }, 0, icon));
 
         // ---- paint -------------------------------------------------------------------------------------
         void Mid(Graphics g, string s, Font f, Color c, float x, float cy)
@@ -141,26 +115,18 @@ namespace BatteryWidget
         void PaintLook(Graphics g)
         {
             float u = _u, T = Tb.Thickness;
-            if (_look == "lowest" && _divider > 0) using (var b = new SolidBrush(Pal.Track)) g.FillRectangle(b, (float)Math.Round(_divider), (T - 24 * u) / 2, Math.Max(1, (float)Math.Round(u)), 24 * u);
-            foreach (var cell in Cells) PaintDevice(g, (Reading)cell.Item, cell.R);
-        }
-
-        void PaintDevice(Graphics g, Reading r, RectangleF R)
-        {
-            float u = _u, T = Tb.Thickness;
             bool dark = Pal.Text.GetBrightness() > 0.5f;
+            if (_look == "lowest" && _divider > 0) using (var b = new SolidBrush(Pal.Track)) g.FillRectangle(b, (float)Math.Round(_divider), (T - 24 * u) / 2, Math.Max(1, (float)Math.Round(u)), 24 * u);
+            foreach (var cell in Cells)
             {
+                var r = (Reading)cell.Item; var R = cell.R;
                 float fade = r.Online ? 1f : 0.5f, x = R.X, cy = R.Y + R.Height / 2, pct = Math.Max(0, Math.Min(100, r.Percent ?? 0)) / 100f;
-                int variant; Color? custom; IconSpec(r, out variant, out custom); var bin = r as BinReading;
+                int variant; Color? custom; IconSpec(r, out variant, out custom);
                 Func<Color, Color> F = c => Fade(c, fade);
-                Color icon = F(custom ?? Draw.A(Pal.Text, (int)(Pal.Text.A * 0.92))), level = F(r.Percent == null || bin != null && !bin.Full ? Pal.Sub : RingColor(r)), track = F(Pal.Track);
+                Color icon = F(custom ?? Draw.A(Pal.Text, (int)(Pal.Text.A * 0.92))), level = F(r.Percent == null ? Pal.Sub : RingColor(r)), track = F(Pal.Track);
                 Color num = F(IsLow(r) ? Pal.Bad : Pal.Text), soft = Draw.A(level, (int)(level.A * (dark ? 0.42 : 0.36))), good = F(Pal.Good);
                 bool plug = r.Charging && r.Online;
-                Action<float, float, float, Color> dev = (ix, icy, px, c) =>
-                {
-                    if (bin != null) BinIcons.Paint(g, new RectangleF(ix, icy - px / 2, px, px), c, level, variant, bin.Full);
-                    else Draw.DeviceIcon(g, r.Kind, new RectangleF(ix, icy - px / 2, px, px), c, variant);
-                };
+                Action<float, float, float, Color> dev = (ix, icy, px, c) => Draw.DeviceIcon(g, r.Kind, new RectangleF(ix, icy - px / 2, px, px), c, variant);
                 Action<float, float, float, Color> bolt = (bx, bcy, h, c) => Draw.Bolt(g, new RectangleF(bx, bcy - h / 2, h * 0.64f, h), c);
                 switch (_look)
                 {
@@ -200,11 +166,11 @@ namespace BatteryWidget
                     }
                     case "rows":
                     {
-                        dev(x, cy, 16 * u, bin != null && !bin.Full ? icon : level);
+                        dev(x, cy, 16 * u, level);
                         string n = Num(r); var f = LookFont(13); var fs = Fonts.Get(9 * u, FontStyle.Regular, true); float nx = x + 21 * u, by = cy + (Fonts.Ascent(f) - Fonts.Descent(f)) / 2;
                         using (var b = new SolidBrush(num)) Fonts.Text(g, n, f, b, nx, by);
                         nx += Fonts.Width(g, n, f);
-                        if (Sign(r)) { using (var b = new SolidBrush(F(Pal.Sub))) Fonts.Text(g, "%", fs, b, nx + u, by); nx += u + Fonts.Width(g, "%", fs); }
+                        if (r.Percent != null) { using (var b = new SolidBrush(F(Pal.Sub))) Fonts.Text(g, "%", fs, b, nx + u, by); nx += u + Fonts.Width(g, "%", fs); }
                         if (plug) bolt(nx + 5 * u, cy, 11 * u, good);
                         break;
                     }

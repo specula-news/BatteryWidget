@@ -21,6 +21,10 @@ namespace BatteryWidget
             g.Restore(st);
         }
 
+        /// <summary>For the look with filled icons: gray when empty, filled when full.</summary>
+        public static void PaintSolid(Graphics g, RectangleF r, Color empty, Color content, int variant, bool full) =>
+            Draw.Solid(g, full ? "binfull" : "bin", r, full ? content : empty, Valid(variant));
+
         /// <summary>A bucket: narrower at the bottom, with round corners there.</summary>
         static GraphicsPath Bucket(float top, float left, float right, float bottom, float slope, float round)
         {
@@ -133,18 +137,6 @@ namespace BatteryWidget
             var bmp = new Bitmap(size, size);
             using (var g = Graphics.FromImage(bmp)) { Draw.Hq(g); Paint(g, new RectangleF(1, 1, size - 2, size - 2), line, content, variant, true); }
             return bmp;
-        }
-    }
-
-    /// <summary>The recycle bin as the battery widget sees it: one more device, with the number of items in place of the percent.</summary>
-    public class BinReading : Reading
-    {
-        public int Variant; public Color? Color; public string Number;
-        public bool Full => Percent > 0;
-        public BinReading(BinState s, int variant, Color? color) : base("bin", "Recycle Bin", s.Full ? "binfull" : "bin", s.Full ? 100 : 0)
-        {
-            Variant = BinIcons.Valid(variant); Color = color;
-            Number = !s.Known ? "…" : s.Items < 1000 ? Math.Max(0, s.Items).ToString() : s.Items < 100000 ? s.Items / 1000 + "k" : "99k+";
         }
     }
 }

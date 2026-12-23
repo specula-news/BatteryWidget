@@ -95,7 +95,7 @@ namespace BatteryWidget
         public static Dictionary<string, object> Defaults() => new Dictionary<string, object> {
             { "theme", "Auto" }, { "accent", null }, { "mode", "taskbar" }, { "scale", 1.0 }, { "opacity", 1.0 }, { "stacking", "bottom" },
             { "tb_background", false }, { "tb_offset", null }, { "tb_embed", true }, { "tb_hide_fullscreen", true }, { "locked", false }, { "pos", null },
-            { "show_labels", false }, { "ask", true }, { "background", true }, { "icon", 0 }, { "icon_color", null }, { "style", "device" } };
+            { "show_labels", false }, { "ask", true }, { "background", true }, { "icon", 0 }, { "icon_color", null } };
 
         public BinState State;
         readonly AutoResetEvent _wake = new AutoResetEvent(false);
@@ -227,12 +227,8 @@ namespace BatteryWidget
         void AddBin(RectangleF r) => Cells.Add(new Cell { R = r, Key = "bin", Kind = "bin", Tip = Tip });
         bool Labels => C.Bool("show_labels");
         public int IconNo => BinIcons.Valid(C.Int("icon", 0));
-        /// <summary>The battery widget when it's in the taskbar too: the bin then looks like the devices there.</summary>
+        /// <summary>The battery widget when it's in the taskbar too: the bin's icon is then as big as the ones there.</summary>
         BatteryView Neighbor => TaskbarMode && Suite?.Battery != null && Suite.Battery.TaskbarMode && Suite.IsOn(Suite.Battery) ? Suite.Battery : null;
-        /// <summary>Drawn by the battery widget as one more device, in the look chosen there; else just the icon.</summary>
-        bool LikeDevice => Neighbor != null && Tb != null && Tb.Horizontal && (C.Str("style", "device") != "icon" || Neighbor.SolidIcons);
-        BinReading Reading => new BinReading(State, IconNo, OwnColor);
-        RectangleF _part; float _zoom = 1;                      // where the battery widget draws it, and how much bigger than the devices
 
         protected override SizeF DoLayout(Graphics g)
         {
@@ -243,14 +239,6 @@ namespace BatteryWidget
                 return new SizeF(92 * s, 80 * s);
             }
             float T = Tb.Thickness, u = Math.Min(Math.Min(T / 48f, 1.26f * Dpi) * (float)C.Num("scale", 1), (T - 6 * Dpi) / 27f), grip = C.Bool("locked") ? 0 : 14 * Dpi;
-            if (LikeDevice)
-            {
-                _zoom = Math.Min((float)C.Num("scale", 1), Math.Max(1, (T - 4 * Dpi) / Neighbor.BinHeight));
-                _part = new RectangleF(8 * Dpi + grip, 0, Neighbor.BinWidth(g, Reading), T);
-                AddBin(new RectangleF(_part.X, 0, _part.Width * _zoom, T));
-                if (grip > 0) GripRect = new RectangleF(3 * Dpi, T * 0.2f, grip - 2 * Dpi, T * 0.6f);
-                return new SizeF(_part.X + _part.Width * _zoom + 8 * Dpi, T);
-            }
             float like = Neighbor?.TaskbarIconPx ?? 0, d = (float)Math.Round(Math.Min(T - 6 * Dpi, like > 0 ? like * (float)C.Num("scale", 1) : 20 * u)), side = 4 * Dpi;
             _u = u = d / 20;                                               // the text goes with the icon
             if (!Tb.Horizontal)
@@ -280,17 +268,9 @@ namespace BatteryWidget
                     using (var p = new Pen(Pal.Metal ? Draw.A(Pal.Accent, 150) : Pal.Border, 1)) g.DrawPath(p, path);
                 }
             }
-            if (TaskbarMode && LikeDevice)
-            {
-                var st = g.Save();
-                g.TranslateTransform(_part.X, Tb.Thickness / 2f); g.ScaleTransform(_zoom, _zoom); g.TranslateTransform(-_part.X, -Tb.Thickness / 2f);
-                if (HoverKey == null) Catch(g, Neighbor.BinIconBox(_part));
-                Neighbor.PaintBin(g, Reading, _part);
-                g.Restore(st);
-                return;
-            }
             if (HoverKey == null) Catch(g, _icon);
-            BinIcons.Paint(g, _icon, IconColor, Content, IconNo, State.Full);
+            if (Neighbor != null && Neighbor.SolidIcons) BinIcons.PaintSolid(g, _icon, Draw.A(Pal.Text, Pal.Text.GetBrightness() > 0.5f ? 80 : 62), Content, IconNo, State.Full);
+            else BinIcons.Paint(g, _icon, IconColor, Content, IconNo, State.Full);
             if (!TaskbarMode)
             {
                 var f = Fonts.Get(11.5f * S); string t = State.Count;
@@ -328,10 +308,6 @@ namespace BatteryWidget
         public void IconItems(ToolStripItemCollection it, Theme t)
         {
             for (int i = 0; i < BinIcons.Names.Length; i++) { int v = i; Menus.Item(it, BinIcons.Names[i] + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, MenuIcon(v, t)); }
-            Menus.Sep(it);
-            bool can = Neighbor != null && Tb != null && Tb.Horizontal && !Neighbor.SolidIcons;
-            Menus.Item(it, "Like the devices, with the number", () => Set("style", "device"), LikeDevice, can);
-            Menus.Item(it, "Just the icon", () => Set("style", "icon"), !LikeDevice, can);
         }
         public void PickColor()
         {
@@ -367,7 +343,7 @@ namespace BatteryWidget
             Menus.Sep(li);
             if (TaskbarMode)
             {
-                Menus.Item(li, "Show number and size", () => Set("show_labels", !Labels), Labels, !LikeDevice && (Tb == null || Tb.Horizontal));
+                Menus.Item(li, "Show number and size", () => Set("show_labels", !Labels), Labels, Tb == null || Tb.Horizontal);
                 Menus.Item(li, "Background", () => Set("tb_background", !C.Bool("tb_background")), C.Bool("tb_background"));
             }
             else
