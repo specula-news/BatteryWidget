@@ -132,6 +132,12 @@ namespace BatteryWidget
             if ((DateTime.UtcNow - _opened).TotalSeconds < 2) return; _opened = DateTime.UtcNow;     // a double-click opens one page
             try { Process.Start(new ProcessStartInfo(_link.Page(PersonName, Dev, live ? "live" : "watch")) { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); }
         }
+        public void OpenStudio()
+        {
+            if (_link == null) { SetUp(); return; }
+            if ((DateTime.UtcNow - _opened).TotalSeconds < 2) return; _opened = DateTime.UtcNow;
+            try { Process.Start(new ProcessStartInfo(_link.Studio(Dev)) { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); }
+        }
         public void SetUp()
         {
             using (var f = new StreamSetup(MenuTheme, _link?.Base ?? "", PersonName))
@@ -170,6 +176,7 @@ namespace BatteryWidget
                 Menus.Sep(it);
                 Menus.Item(it, "Go live", () => OpenPage(true), null, !Live);
                 Menus.Item(it, "Open the page", () => OpenPage(false));
+                Menus.Item(it, "Stream to YouTube", OpenStudio);
                 Menus.Item(it, "Write a message…", () => { Pop(true); Seen(); });
                 Menus.Item(it, "Copy the address", () => { try { Clipboard.SetText(_link.Base); Toast.Show("stream", "Address copied", "Everybody who opens it can watch and write.", MenuTheme, 4500); } catch { } });
                 Menus.Sep(it);

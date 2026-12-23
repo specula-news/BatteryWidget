@@ -1,5 +1,5 @@
 // StreamRoom.cs – the streaming page's room, seen from here: who is streaming, and the chat. What is written there is sealed
-// (AES-256 + HMAC-SHA256) the same way as the page does it.
+// (AES-256 + HMAC-SHA256) the same way as the page does it. And for its YouTube studio: which of the chosen windows is in front.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -45,6 +45,9 @@ namespace BatteryWidget
         /// <summary>what: "live" asks for the screen at once, "watch" only opens the page.</summary>
         public string Page(string name, string dev, string what) => Base + "#n=" + Uri.EscapeDataString(name) + "&d=" + Uri.EscapeDataString(dev) + "&a=" + what;
 
+        /// <summary>The page for streaming to YouTube; it asks this widget which of the chosen windows is in front.</summary>
+        public string Studio(string dev) => Base + "youtube.html#d=" + Uri.EscapeDataString(dev);
+
         public string Seal(string kind, object o)
         {
             byte[] iv = new byte[16], ct; using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(iv);
@@ -85,8 +88,49 @@ namespace BatteryWidget
         public volatile bool Online; public volatile string Problem;
 
         public StreamRoom(StreamLink l, string dev) { _l = l; _dev = dev; }
-        public void Start() { Listen("s", 200, OnPerson, () => { lock (_lock) _people.Clear(); }); Listen("c", 50, OnChat, () => { }); }
+        public void Start() { Listen("s", 200, OnPerson, () => { lock (_lock) _people.Clear(); }); Listen("c", 50, OnChat, () => { }); Listen("w", 20, OnAsk, () => { lock (_lock) _asks.Clear(); }); }
         public void Stop() { _stop.Cancel(); }
+
+        // ---- "Follow my windows" in the studio -----------------------------------------------------
+        // The studio writes down which windows its owner chose (their numbers in Windows, nothing else) and gets back which of them are
+        // open, the one in front first. Other windows are never told about, and nothing is looked at when nobody asks.
+        class Ask { public string Id; public HashSet<long> Watch; public double At; public long Last; public string Said; public DateTime SaidAt; public string Doc; }
+        readonly Dictionary<string, Ask> _asks = new Dictionary<string, Ask>(); Thread _eyes;
+
+        void OnAsk(Dictionary<string, object> d, bool fresh)
+        {
+            string id = Cfg.S(d, "id"); double at = Cfg.N(d, "updated") ?? 0; var v = _l.Unseal("w", Cfg.S(Cfg.SubDict(d, "data"), "x") ?? ""); if (id == null || v == null) return;
+            Saw(at); if (Cfg.N(v, "ask") != 1 || Cfg.S(v, "dev") != _dev || Now - at > 65) return;
+            var w = new HashSet<long>(); foreach (var x in ((v.ContainsKey("watch") ? v["watch"] : null) as IEnumerable ?? new object[0]).OfType<string>().Take(20)) { long n; if (long.TryParse(x, out n)) w.Add(n); }
+            lock (_lock)
+            {
+                Ask a; if (!_asks.TryGetValue(id, out a)) _asks[id] = a = new Ask { Id = Cfg.S(v, "id") };
+                a.Watch = w; a.At = at;
+                if (_eyes == null || !_eyes.IsAlive) { _eyes = new Thread(Look) { IsBackground = true, Name = "stream-windows" }; _eyes.Start(); }
+            }
+        }
+        void Look()
+        {
+            while (!_stop.IsCancellationRequested)
+            {
+                List<Ask> now; List<Ask> gone;
+                lock (_lock) { gone = _asks.Values.Where(a => Now - a.At > 65).ToList(); foreach (var k in _asks.Where(p => gone.Contains(p.Value)).Select(p => p.Key).ToList()) _asks.Remove(k); now = _asks.Values.ToList(); if (now.Count == 0) _eyes = null; }
+                foreach (var a in now)
+                    try
+                    {
+                        var open = WindowEyes.Open(a.Watch, ref a.Last); string say = string.Join(",", open);
+                        if (say == a.Said && (DateTime.UtcNow - a.SaidAt).TotalSeconds < 20) continue;
+                        string body = Cfg.ToJson(new Dictionary<string, object> { { "x", _l.Seal("w", new Dictionary<string, object> { { "v", 1 }, { "to", a.Id }, { "front", open.Select(h => h.ToString()).ToArray() } }) } });
+                        if (a.Doc != null) try { Call("PUT", Url("w") + "/" + a.Doc, body); } catch (WebException ex) when ((ex.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound) { a.Doc = null; }
+                        if (a.Doc == null) a.Doc = Cfg.S(Call("POST", Url("w"), body) as Dictionary<string, object>, "id");
+                        a.Said = say; a.SaidAt = DateTime.UtcNow;
+                    }
+                    catch (Exception) { if (_stop.Token.WaitHandle.WaitOne(1500)) return; }
+                foreach (var a in gone) Away(a);
+                if (now.Count == 0 || _stop.Token.WaitHandle.WaitOne(100)) return;
+            }
+        }
+        void Away(Ask a) { if (a.Doc != null) try { Call("DELETE", Url("w") + "/" + a.Doc); } catch (Exception) { } }
 
         double Now => _server + (DateTime.UtcNow - _serverAt).TotalSeconds;
         void Saw(double t) { if (t > Now) { _server = t; _serverAt = DateTime.UtcNow; } }
@@ -160,7 +204,7 @@ namespace BatteryWidget
                             if (!ws.ConnectAsync(new Uri(url), _stop.Token).Wait(20000, _stop.Token)) throw new TimeoutException();
                             var list = Call("GET", Url(kind) + "?limit=" + limit) as IEnumerable; clear();
                             foreach (var d in (list ?? new object[0]).OfType<Dictionary<string, object>>().Reverse()) onDoc(d, !first);
-                            first = false; wait = 2000; Online = true; Problem = null; Changed?.Invoke();
+                            first = false; wait = 2000; if (kind != "w") { Online = true; Problem = null; Changed?.Invoke(); }
                             var buf = new byte[65536];
                             while (ws.State == WebSocketState.Open)
                             {
@@ -172,6 +216,7 @@ namespace BatteryWidget
                                     string type = Cfg.S(e, "type");
                                     if (type == "delete")
                                     {
+                                        if (kind == "w") { Ask a = null; string k = Cfg.S(e, "doc_id"); lock (_lock) if (k != null && _asks.TryGetValue(k, out a)) _asks.Remove(k); if (a != null) Away(a); }
                                         if (kind != "s") continue;
                                         if (e.ContainsKey("doc_id")) Gone(Cfg.S(e, "doc_id")); else { clear(); foreach (var d in ((Call("GET", Url(kind) + "?limit=" + limit) as IEnumerable) ?? new object[0]).OfType<Dictionary<string, object>>()) onDoc(d, true); Changed?.Invoke(); }     // an older server doesn't say who
                                     }
@@ -184,7 +229,7 @@ namespace BatteryWidget
                     catch (OperationCanceledException) { break; }
                     catch (Exception ex)
                     {
-                        if (_stop.IsCancellationRequested) break;
+                        if (_stop.IsCancellationRequested) break; if (kind == "w") { if (_stop.Token.WaitHandle.WaitOne(wait)) break; wait = Math.Min(60000, wait * 2); continue; }
                         var w = (ex as AggregateException)?.GetBaseException() ?? ex; if (w is WebException) Problem = Why(w); else if (!(w is IOException) && Problem == null) Problem = "The server can't be reached.";
                     }
                     Online = false; Changed?.Invoke();
@@ -192,6 +237,36 @@ namespace BatteryWidget
                     wait = Math.Min(60000, wait * 2);
                 }
             }) { IsBackground = true, Name = "stream-" + kind }.Start();
+        }
+    }
+
+    /// <summary>Which of some windows are open, and which one is in front. A minimised one is not, and neither is one on another desktop.</summary>
+    public static class WindowEyes
+    {
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+        /// <summary>For tests: the open windows from the front to the back, and the one that has the keyboard.</summary>
+        public static Func<ICollection<long>, KeyValuePair<List<long>, long[]>> Sim;
+
+        public static List<long> Open(ICollection<long> watch, ref long last)
+        {
+            KeyValuePair<List<long>, long[]> now;
+            if (Sim != null) now = Sim(watch);
+            else if (!Native.OnWindows || watch.Count == 0) return new List<long>();
+            else
+            {
+                var order = new List<long>(); DeskNative.EnumWindows((h, l) => { if (watch.Contains(h.ToInt64()) && Shown(h)) order.Add(h.ToInt64()); return true; }, IntPtr.Zero);      // Windows gives them from the front to the back
+                IntPtr f = Native.GetForegroundWindow(); now = new KeyValuePair<List<long>, long[]>(order, new[] { DeskNative.GetAncestor(f, 2).ToInt64(), DeskNative.GetAncestor(f, 3).ToInt64() });      // the window itself, and the one that a dialog belongs to
+            }
+            return Pick(now.Key, now.Value, ref last);
+        }
+        static bool Shown(IntPtr h) { int cloaked; return Native.IsWindowVisible(h) && !PinNative.IsIconic(h) && !(DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0); }
+
+        /// <summary>The one I use is first. When I use something else (the studio, the chat), the one I used last stays first for as long as it is open.</summary>
+        public static List<long> Pick(List<long> open, long[] used, ref long last)
+        {
+            long first = used.FirstOrDefault(open.Contains), l = last; if (first == 0 && open.Contains(l)) first = l; if (first == 0) first = open.FirstOrDefault();
+            if (first != 0) last = first;
+            return first == 0 ? new List<long>() : new[] { first }.Concat(open.Where(h => h != first)).ToList();
         }
     }
 }

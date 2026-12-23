@@ -29,6 +29,8 @@ earlier (Python) version.
 - **Streaming** – a button that opens your own streaming page (hosted on Li'Server) to share the screen with friends. It is red
   while you stream. When somebody writes there, the message pops up in the corner and you can answer. Set-up: the page's address
   and your name; after that a click goes live. *Lock position* and the look: right-click → *Menu*. Off: right-click → *Hide this button*.
+  *Stream to YouTube* in its menu opens the studio of that page, for its owner: chosen windows, each with its own sound, to your own
+  channel. With *Follow my windows* there, the widget tells the studio which of the chosen windows is in front, and nothing else.
 - **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 
