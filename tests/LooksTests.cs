@@ -70,25 +70,30 @@ static class L {
       int full = painted(1), half = painted(0.5f), none = painted(0); Ok(full > 120 && half > full * 0.2 && half < full * 0.85 && none == 0, "solid " + d.K + d.V + " fills up: " + none + " " + half + " " + full); }
     // the bin next to the battery widget: as big as the screen button's icon, all of it can be clicked, and nothing shows between its lines
     WinUtil.SimTaskbar = new TaskbarInfo { Edge = "bottom", Rect = new Rectangle(0, 1032, 1920, 48) };
-    foreach (bool light in new[] { false, true }) foreach (var look in BatteryView.Looks) for (int v = -1; v <= BinIcons.Names.Length; v++) foreach (bool full in new[] { false, true }) {
+    foreach (bool light in new[] { false, true }) foreach (var look in BatteryView.Looks) for (int v = -1; v <= BinIcons.Names.Length + BinPictures.Names.Length; v++) foreach (bool full in new[] { false, true }) {
       var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_look", look[0]);
       var suite = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = light }, Bin = new BinView(Mk(BinView.Defaults(), "icon", v)) { SimLight = light } };
       foreach (var x in suite.Widgets) x.Suite = suite;
       suite.Battery.OnReadings(Demo.Readings()); suite.Bin.Show(new BinState { Known = true, Items = full ? 3 : 0 }); suite.Bin.Relayout();
       string id = look[0] + ", bin " + v + (full ? " full" : " empty") + (light ? " light" : ""); var ic = Rectangle.Round(Get<RectangleF>(suite.Bin, "_icon"));
-      Ok(Math.Abs(ic.Width - suite.Battery.TaskbarIconPx) <= 0.51f, id + ": as big as the others: " + ic.Width + " and " + suite.Battery.TaskbarIconPx);
+      bool pic = BinIcons.IsPicture(v); Ok(pic ? ic.Width == 28 : Math.Abs(ic.Width - suite.Battery.TaskbarIconPx) <= 0.51f, id + ": as big as the others: " + ic.Width + " and " + suite.Battery.TaskbarIconPx);
       Func<WidgetWindow, Rectangle, int[]> look2 = (w, r) => { using (var b = w.RenderToBitmap()) { var key = Get<Color>(w, "Key"); int holes = 0, faint = 0, ink = 0; for (int y = r.Top; y < r.Bottom; y++) for (int x = r.Left; x < r.Right; x++) { var p = b.GetPixel(x, y); int d = Math.Abs(p.R - key.R); if (p.ToArgb() == Color.FromArgb(255, key).ToArgb()) holes++; else if (d <= 2) faint++; else if (d > 100) ink++; } return new[] { holes, faint, ink }; } };
-      var c1 = look2(suite.Bin, ic); Ok(c1[0] == 0, id + ": can be clicked everywhere: " + string.Join(" ", c1)); Ok(look[0] == "fill" && !full || c1[2] > ic.Width * 2, id + ": it shows: " + string.Join(" ", c1)); Ok(c1[1] > ic.Width * 2, id + ": nothing between the lines: " + string.Join(" ", c1));
+      var c1 = look2(suite.Bin, ic); Ok(c1[0] <= (pic ? 2 : 0), id + ": can be clicked everywhere: " + string.Join(" ", c1)); Ok(pic || look[0] == "fill" && !full || c1[2] > ic.Width * 2, id + ": it shows: " + string.Join(" ", c1)); Ok(pic || c1[1] > ic.Width * 2, id + ": nothing between the lines: " + string.Join(" ", c1));
       if (v == 0) { var m = Get<RectangleF?>(suite.Battery, "MoonRect").Value; float px = suite.Battery.TaskbarIconPx; var c2 = look2(suite.Battery, Rectangle.Round(new RectangleF(m.X + (m.Width - px) / 2, m.Y + (m.Height - px) / 2, px, px))); Ok(c2[0] == 0, id + ": the screen button can be clicked everywhere: " + string.Join(" ", c2)); }
       if (v == 0 && !light) {                                              // a right-click: Empty and Open, nothing else
         var rm = suite.Bin.NewMenu(); suite.Bin.FillMenu(rm, true); Ok(string.Join(",", rm.Items.Cast<ToolStripItem>().Select(i => i.Text)) == "Empty,Open", "right-click on the bin"); Ok(rm.Items[0].Enabled == full && rm.Items[1].Enabled, "Empty only when there is something");
-        var tm = suite.Bin.NewMenu(); suite.Bin.FillMenu(tm, false); var icons = tm.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Icon").DropDownItems; Ok(icons.Count == BinIcons.Names.Length && icons.OfType<ToolStripMenuItem>().Count(i => i.Text.EndsWith("✓")) == 1, "the icons in the tray menu");
-        icons[3].PerformClick(); Ok(suite.Bin.C.Int("icon", 0) == 3, "choosing an icon"); 
+        var tm = suite.Bin.NewMenu(); suite.Bin.FillMenu(tm, false); var icons = tm.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Icon").DropDownItems; Ok(icons.Count == BinIcons.Names.Length + BinPictures.Names.Length + 1 && icons.OfType<ToolStripMenuItem>().Count(i => i.Text.EndsWith("✓")) == 1, "the icons in the tray menu");
+        icons.OfType<ToolStripMenuItem>().First(i => i.Text == "Basket").PerformClick(); Ok(suite.Bin.C.Int("icon", 0) == 3, "choosing an icon"); icons.OfType<ToolStripMenuItem>().First(i => i.Text == "Raccoon").PerformClick(); Ok(suite.Bin.C.Int("icon", 0) == 7 && Get<RectangleF>(suite.Bin, "_icon").Width == 28, "choosing a picture"); 
         var bm = suite.Battery.NewMenu(); suite.Battery.FillMenu(bm, true); var th = bm.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Theme").DropDownItems.OfType<ToolStripMenuItem>().ToList();
         Ok(th.First(i => i.Text == "Icons").DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Text == "Recycle bin") && th.First(i => i.Text == "Icon colors").DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Text == "Recycle bin…"), "the bin is with the other icons"); }
       foreach (var x in suite.Widgets.ToList()) x.Dispose();
     }
     WinUtil.SimTaskbar = null;
+    // every picture fills its square and looks different when there is something in the bin
+    for (int v = 0; v < BinPictures.Names.Length; v++) using (var e = new Bitmap(28, 28)) using (var f = new Bitmap(28, 28)) {
+      foreach (var b in new[] { e, f }) using (var g = Graphics.FromImage(b)) { Draw.Hq(g); BinPictures.Paint(g, new RectangleF(0, 0, 28, 28), v, b == f); }
+      int ink = 0, diff = 0; for (int y = 0; y < 28; y++) for (int x = 0; x < 28; x++) { var p = e.GetPixel(x, y); var q = f.GetPixel(x, y); if (q.A > 128) ink++; if (Math.Abs(p.R - q.R) + Math.Abs(p.G - q.G) + Math.Abs(p.B - q.B) + Math.Abs(p.A - q.A) > 120) diff++; }
+      Ok(ink > 250 && diff > 90, BinPictures.Names[v] + ": " + ink + " painted, " + diff + " different"); }
     // texts and rules
     Func<long, long, string> txt = (i, b) => { var s = new BinState { Known = true, Items = i, Bytes = b }; return s.Count + "|" + s.Size; };
     Ok(txt(0, 0) == "Empty|0 bytes", "empty"); Ok(txt(1, 1536) == "1 item|1.5 KB", txt(1, 1536)); Ok(txt(12345, 5L << 30) == "12,345 items|5 GB", txt(12345, 5L << 30)); Ok(txt(2, 1234567890123) == "2 items|1.12 TB", txt(2, 1234567890123)); Ok(new BinState().Count == "…", "not known yet");

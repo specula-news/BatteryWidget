@@ -103,6 +103,7 @@ namespace BatteryWidget
         bool _busy;
         DateTime _opened = DateTime.MinValue;
         RectangleF _icon;
+        float _u = 1;
 
         public BinView(Cfg cfg) : base(cfg) { Text = "Recycle Bin"; }
 
@@ -238,8 +239,8 @@ namespace BatteryWidget
                 return new SizeF(92 * s, 80 * s);
             }
             float T = Tb.Thickness, u = Math.Min(Math.Min(T / 48f, 1.26f * Dpi) * (float)C.Num("scale", 1), (T - 6 * Dpi) / 27f), grip = C.Bool("locked") ? 0 : 14 * Dpi;
-            float like = Neighbor?.TaskbarIconPx ?? 0, d = (float)Math.Round(Math.Min(T - 6 * Dpi, like > 0 ? like * (float)C.Num("scale", 1) : 20 * u)), side = 4 * Dpi;
-            u = d / 20;                                                    // the text goes with the icon
+            float like = Neighbor?.TaskbarIconPx ?? 0, d = (float)Math.Round(Math.Min(T - 6 * Dpi, BinIcons.IsPicture(IconNo) ? 28 * u : like > 0 ? like * (float)C.Num("scale", 1) : 20 * u)), side = 4 * Dpi;
+            _u = u = d / (BinIcons.IsPicture(IconNo) ? 28 : 20);           // the text goes with the icon; the pictures are as big as the weather's
             if (!Tb.Horizontal)
             {
                 _icon = new RectangleF((float)Math.Round((T - d) / 2), (float)Math.Round(8 * Dpi + grip), d, d);
@@ -279,7 +280,7 @@ namespace BatteryWidget
             }
             else if (Labels && Tb.Horizontal)
             {
-                float u = _icon.Width / 20f, x = _icon.Right + 6 * u, cy = Tb.Thickness / 2f;
+                float u = _u, x = _icon.Right + 6 * u, cy = Tb.Thickness / 2f;
                 var f1 = Fonts.Get(12 * u, FontStyle.Regular, false, true); var f2 = Fonts.Get(11 * u);
                 Func<Font, float, float> at = (f, y) => y + (Fonts.Ascent(f) - Fonts.Descent(f)) / 2;
                 using (var b = new SolidBrush(Pal.Text)) Fonts.Text(g, State.Count, f1, b, x, at(f1, State.Full ? cy - 8 * u : cy));
@@ -305,7 +306,11 @@ namespace BatteryWidget
         public void IconItems(ToolStripItemCollection it, Theme t)
         {
             Color own = IconColor, c = !string.IsNullOrEmpty(C.Str("icon_color", "")) ? Color.FromArgb(255, own) : Color.FromArgb(255, t.Text);
-            for (int i = 0; i < BinIcons.Names.Length; i++) { int v = i; Menus.Item(it, BinIcons.Names[i] + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, BinIcons.Preview(v, c)); }
+            int lines = BinIcons.Names.Length;
+            Action<int, string> add = (v, name) => Menus.Item(it, name + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, BinIcons.Preview(v, c));
+            for (int i = 0; i < BinPictures.Names.Length; i++) add(lines + i, BinPictures.Names[i]);
+            Menus.Sep(it);
+            for (int i = 0; i < lines; i++) add(i, BinIcons.Names[i]);
         }
         public void PickColor()
         {
@@ -336,7 +341,7 @@ namespace BatteryWidget
             Suite?.LinkItem(th.DropDownItems);
             IconItems(Menus.Sub(it, "Icon", t).DropDownItems, t);
             var look = Menus.Sub(it, "Look", t); var li = look.DropDownItems;
-            Menus.Item(li, "Icon color…", PickColor);
+            Menus.Item(li, "Icon color…", PickColor, null, !BinIcons.IsPicture(IconNo));
             if (!string.IsNullOrEmpty(C.Str("icon_color", ""))) Menus.Item(li, "Same color as the other icons", () => Set("icon_color", null));
             Menus.Sep(li);
             if (TaskbarMode)

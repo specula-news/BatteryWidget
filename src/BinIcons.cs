@@ -9,9 +9,13 @@ namespace BatteryWidget
     {
         public static readonly string[] Names = { "Can", "Can with paper", "Rounded can", "Basket", "Wheelie bin", "Recycle arrows" };
 
+        /// <summary>The numbers after the line icons are the pictures in color (BinPictures).</summary>
+        public static bool IsPicture(int variant) => variant >= Names.Length && variant < Names.Length + BinPictures.Names.Length;
+
         /// <summary>solid = the look with filled icons: gray when empty, filled when full.</summary>
         public static void Paint(Graphics g, RectangleF r, Color c, int variant, bool full, bool solid)
         {
+            if (IsPicture(variant)) { BinPictures.Paint(g, r, variant - Names.Length, full); return; }
             if (variant < 0 || variant >= Names.Length) variant = 0;
             if (solid)
             {
@@ -24,7 +28,7 @@ namespace BatteryWidget
         }
 
         /// <summary>A bucket: narrower at the bottom, with round corners there.</summary>
-        static GraphicsPath Bucket(float top, float left, float right, float bottom, float slope, float round)
+        public static GraphicsPath Bucket(float top, float left, float right, float bottom, float slope, float round)
         {
             var p = new GraphicsPath(); float l = left + slope, rr = right - slope;
             p.AddLine(left, top, l - 0.1f, bottom - round); p.AddBezier(l - 0.1f, bottom - round, l, bottom - round * 0.3f, l + round * 0.4f, bottom, l + round, bottom);
@@ -76,7 +80,7 @@ namespace BatteryWidget
             }
         }
 
-        static void Arrows(Graphics g, Pen p, float size)
+        public static void Arrows(Graphics g, Pen p, float size)
         {
             for (int i = 0; i < 3; i++)
             {

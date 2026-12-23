@@ -633,7 +633,7 @@ namespace BatteryWidget
             }
             string sc = Cfg.S(kc, "screen"); var screenColor = sc != null ? Theme.C(sc) : Color.FromArgb(255, t.Text);
             Menus.Item(col.DropDownItems, "Screen button…", () => PickKindColor("screen"), null, true, Draw.Preview(false, "screen", (int)(Cfg.N(iv, "screen") ?? 0), screenColor));
-            if (Suite?.Bin != null) Menus.Item(col.DropDownItems, "Recycle bin…", Suite.Bin.PickColor, null, true, BinIcons.Preview(Suite.Bin.C.Int("icon", 0), Theme.C(Suite.Bin.C.Str("icon_color", "") is string bc && bc != "" ? bc : Theme.Hex(screenColor))));
+            if (Suite?.Bin != null) Menus.Item(col.DropDownItems, "Recycle bin…", Suite.Bin.PickColor, null, !BinIcons.IsPicture(Suite.Bin.C.Int("icon", 0)), BinIcons.Preview(Suite.Bin.C.Int("icon", 0), Theme.C(Suite.Bin.C.Str("icon_color", "") is string bc && bc != "" ? bc : Theme.Hex(screenColor))));
             if (kc.Count > 0) { Menus.Sep(col.DropDownItems); Menus.Item(col.DropDownItems, "Reset icon colors", () => { kc.Clear(); Set("kind_colors", kc, false); }); }
             var icons = Menus.Sub(th.DropDownItems, "Icons", t);
             foreach (var k in Draw.ColorKinds)
