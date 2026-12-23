@@ -23,7 +23,10 @@ earlier (Python) version.
 - **Weather** – now, today and tomorrow; click the icon or the temperature for the next 24 hours and 7 days.
   Location: automatic (Windows' location service, else the IP address) or right-click → *Location → Set location…*.
   °C/°F, wind in m/s, km/h or mph. Forecast from Open-Meteo (free, no account).
-- **Screen-off timer** – the moon button; a pop-up confirms the new time.
+- **Screen-off timer** – the screen button; a pop-up confirms the new time.
+- **Recycle bin** – shows whether it is full. Click to open it, right-click to empty it, drop files on it to throw them away.
+- **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
+  capsules or upright gauges.
 
 ## Device apps
 Click a device in the battery widget to open its maker's app: Logitech G HUB (Logi Options+ for MX devices), Razer Synapse,

@@ -1,5 +1,5 @@
 // WidgetWindow.cs – what both widgets share: the window (desktop or inside the taskbar), position, dragging,
-// reordering, the moon, tooltips and themed menus. Subclasses only lay out and paint their content.
+// reordering, the screen button, tooltips and themed menus. Subclasses only lay out and paint their content.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -23,6 +23,11 @@ namespace BatteryWidget
         protected TaskbarInfo Tb;
         protected Color Key = Color.FromArgb(32, 32, 32);
         protected bool HoverMoon, HoverGrip;
+        /// <summary>In the taskbar: the part under the mouse gets a pad behind it, like Windows' own buttons. It also makes the whole
+        /// part clickable – inside the taskbar, clicks between the painted pixels go to the taskbar itself.</summary>
+        protected virtual bool HoverPads => false;
+        protected virtual bool HandCursor => false;             // a button rather than something to drag
+        protected string HoverKey;
         protected Cell MenuCell;                                 // what was under the mouse when the menu opened
         protected bool Dragging => _dragScreen.HasValue;
         Theme _pal; DateTime _palAt = DateTime.MinValue;
@@ -165,12 +170,13 @@ namespace BatteryWidget
             if (IsDisposed) return;
             Cells.Clear(); MoonRect = null; GripRect = null;
             if (TaskbarMode) Tb = WinUtil.Taskbar();
-            SizeF sz;
+            SizeF sz; var was = _size;
             using (var b = new Bitmap(1, 1)) using (var g = Graphics.FromImage(b)) { Draw.Hq(g); sz = DoLayout(g); }
             _size = new Size(Math.Max(4, (int)Math.Ceiling(sz.Width)), Math.Max(4, (int)Math.Ceiling(sz.Height)));
             Render();
             if (TaskbarMode && !(Dragging && _dragMoved)) DockToTaskbar();     // mid-drag: stay under the mouse, don't jump back
             else ApplyBounds();
+            if (TaskbarMode && _size != was) Suite?.MakeRoom(this);
             if (WallpaperMode && IsHandleCreated) using (var shape = VisualShape()) Desk.SetRegion(this, shape);   // only the widget itself shows
         }
 
@@ -180,6 +186,7 @@ namespace BatteryWidget
             using (var g = Graphics.FromImage(bmp))
             {
                 Draw.Hq(g);
+                if (SimLight == true) Key = Color.FromArgb(238, 238, 238);
                 if (KeyPainted) g.Clear(Key);                  // the taskbar's color, cut out by Windows
                 else if (WallpaperMode) { if (!Wallpaper.Paint(g, new RectangleF(0, 0, bmp.Width, bmp.Height), new Rectangle(_x, _y, bmp.Width, bmp.Height), false)) g.Clear(Color.FromArgb(255, Pal.Bg)); }
                 else g.Clear(Color.FromArgb(1, 0, 0, 0));      // nearly invisible, but the whole widget answers the mouse
@@ -519,8 +526,13 @@ namespace BatteryWidget
             }
             bool hm = MoonRect.HasValue && MoonRect.Value.Contains(e.Location), hg = GripRect.HasValue && GripRect.Value.Contains(e.Location);
             if (hm != HoverMoon || hg != HoverGrip) { HoverMoon = hm; HoverGrip = hg; Render(); }
+            if (HoverPads && TaskbarMode && !(_dragScreen.HasValue && _dragMoved))
+            {
+                string hk = hm || hg ? null : CellAt(e.Location)?.Key;
+                if (hk != HoverKey) { HoverKey = hk; Render(); }
+            }
             if (_dragScreen == null && _reorderKey == null)
-                Cursor = hm ? Cursors.Hand : hg ? (TaskbarMode && Tb != null && !Tb.Horizontal ? Cursors.SizeNS : Cursors.SizeWE) : C.Bool("locked") ? Cursors.Default : Cursors.SizeAll;
+                Cursor = hm || (HandCursor && CellAt(e.Location) != null) ? Cursors.Hand : hg ? (TaskbarMode && Tb != null && !Tb.Horizontal ? Cursors.SizeNS : Cursors.SizeWE) : C.Bool("locked") ? Cursors.Default : Cursors.SizeAll;
             if (_dragScreen.HasValue && (e.Button & MouseButtons.Left) != 0)
             {
                 var d = new Point(Cursor.Position.X - _dragScreen.Value.X, Cursor.Position.Y - _dragScreen.Value.Y);
@@ -561,7 +573,7 @@ namespace BatteryWidget
 
         protected override void OnMouseLeave(EventArgs e)
         {
-            if (HoverMoon || HoverGrip) { HoverMoon = HoverGrip = false; Render(); }
+            if (HoverMoon || HoverGrip || HoverKey != null) { HoverMoon = HoverGrip = false; HoverKey = null; Render(); }
             _tipText = null; _tip.Hide(this);
         }
 
@@ -668,9 +680,9 @@ namespace BatteryWidget
         void SetScreenTimeout(int s)
         {
             bool ok = WinUtil.SetScreenTimeout(s);
-            if (ok) Toast.Show("moon", s == 0 ? "Screen stays on" : "Screen turns off after " + WinUtil.ScreenLabel(s).ToLowerInvariant(),
-                               s == 0 ? "The monitor won't go idle by itself." : "When the PC is idle. Change it any time with the moon button.", MenuTheme);
-            else Toast.Show("moon", "Windows didn't accept the change", "A company policy may control the screen-off timer.", MenuTheme, 5000);
+            if (ok) Toast.Show("screen", s == 0 ? "Screen stays on" : "Screen turns off after " + WinUtil.ScreenLabel(s).ToLowerInvariant(),
+                               s == 0 ? "The monitor won't go idle by itself." : "When the PC is idle. Change it any time with the screen button.", MenuTheme);
+            else Toast.Show("screen", "Windows didn't accept the change", "A company policy may control the screen-off timer.", MenuTheme, 5000);
         }
 
         void ShowMoonMenu()
@@ -687,14 +699,20 @@ namespace BatteryWidget
         }
 
         // ---- painting helpers both widgets use ----------------------------------------------------------
-        protected void PaintGrip(Graphics g, RectangleF box)
+        /// <summary>A shade next to the taskbar's own color.</summary>
+        Color Shade(bool active)
         {
+            if (!Embedded && !(TaskbarMode && SimLight.HasValue)) return Draw.A(Pal.Sub, 70);
             bool dark = Key.GetBrightness() < 0.5f;
             Color pad = dark ? Draw.Lighter(Key, 1.35) : Draw.Lighter(Key, 0.91);
             if (Key.R + Key.G + Key.B < 36) pad = Color.FromArgb(30, 30, 30);
+            return !active ? pad : dark ? Draw.Lighter(pad, 1.5) : Draw.Lighter(pad, 0.89);
+        }
+
+        protected void PaintGrip(Graphics g, RectangleF box)
+        {
             bool active = HoverGrip || Dragging;
-            if (active) pad = dark ? Draw.Lighter(pad, 1.5) : Draw.Lighter(pad, 0.89);
-            if (!Embedded && !(TaskbarMode && SimLight.HasValue)) pad = Draw.A(Pal.Sub, 70);
+            Color pad = Shade(active);
             using (var b = new SolidBrush(pad)) using (var path = Draw.Round(box, Math.Min(box.Width, box.Height) / 2)) g.FillPath(b, path);
             using (var p = new Pen(active ? Pal.Accent : Pal.Sub, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
@@ -706,10 +724,11 @@ namespace BatteryWidget
 
         protected void PaintMoon(Graphics g, RectangleF box)
         {
-            if (HoverMoon) using (var b = new SolidBrush(Pal.Track)) g.FillEllipse(b, box);
-            var inner = RectangleF.Inflate(box, -box.Width * 0.24f, -box.Height * 0.24f);
-            Draw.Moon(g, inner, HoverMoon ? Pal.Text : Pal.Sub);
+            if (HoverMoon) using (var b = new SolidBrush(TaskbarMode ? Shade(false) : Pal.Track)) using (var p = Draw.Round(box, box.Width * 0.24f)) g.FillPath(b, p);
+            PaintScreenButton(g, box, HoverMoon);
         }
+        protected virtual void PaintScreenButton(Graphics g, RectangleF box, bool hover) =>
+            Draw.DeviceIcon(g, "screen", RectangleF.Inflate(box, -box.Width * 0.15f, -box.Height * 0.15f), Draw.A(Pal.Text, (int)(Pal.Text.A * (hover ? 1 : 0.92))));
 
         /// <summary>Taskbar background: the color key (cut out) plus the optional panel and the handle.</summary>
         protected void PaintTaskbarBackground(Graphics g)
@@ -721,6 +740,14 @@ namespace BatteryWidget
             {
                 var r = Tb != null && Tb.Horizontal ? RectangleF.Inflate(rect, -1, -4) : RectangleF.Inflate(rect, -4, -1);
                 using (var b = new SolidBrush(Color.FromArgb(255, Pal.Bg))) using (var p = Draw.Round(r, 8 * Dpi)) g.FillPath(b, p);
+            }
+            var over = HoverKey == null ? null : Cells.FirstOrDefault(c => c.Key == HoverKey);
+            if (over != null && Tb != null)
+            {
+                float side = 4 * Dpi, end = 4 * Dpi;
+                var r = Tb.Horizontal ? new RectangleF(over.R.X - side, Math.Max(end, over.R.Y), over.R.Width + 2 * side, Math.Min(Tb.Thickness - 2 * end, over.R.Height))
+                                      : new RectangleF(Math.Max(end, over.R.X), over.R.Y - 2 * Dpi, Math.Min(Tb.Thickness - 2 * end, over.R.Width), over.R.Height + 4 * Dpi);
+                using (var b = new SolidBrush(Shade(false))) using (var p = Draw.Round(r, 5 * Dpi)) g.FillPath(b, p);
             }
             if (GripRect.HasValue) PaintGrip(g, GripRect.Value);
         }

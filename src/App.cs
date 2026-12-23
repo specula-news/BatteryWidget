@@ -78,6 +78,7 @@ namespace BatteryWidget
         public SystemView System;
         public AlwaysOnTop Pin;
         public WeatherView Weather;
+        public BinView Bin;
         public NotifyIcon Tray;
         readonly bool _demo;
         /// <summary>Runs work from other threads on the UI thread – always exists, even when a widget is switched off.</summary>
@@ -105,6 +106,7 @@ namespace BatteryWidget
             if (!_demo) Pin.Start();
             if (Cfg.Bool("show_system", true)) WidgetWindow.Later(50, StartSystem);
             if (Cfg.Bool("show_weather", true)) WidgetWindow.Later(120, StartWeather);
+            if (BinOn) WidgetWindow.Later(200, StartBin);                   // last: it takes the first free spot in the taskbar
             if (!_demo && Cfg.Bool("update_check", true)) WidgetWindow.Later(12000, () => CheckUpdates(false));   // quietly, in the background
         }
 
@@ -121,6 +123,21 @@ namespace BatteryWidget
 
         public void StopWeather() { var w = Weather; Weather = null; if (w == null) return; w.Shutdown(); w.Close(); w.Dispose(); }
         public void SetWeather(bool on) { Cfg["show_weather"] = on; Cfg.Save(); if (on) StartWeather(); else StopWeather(); }
+
+        /// <summary>The recycle bin is made for the taskbar: on from the start for those who have the battery widget there.</summary>
+        public bool BinOn => Cfg["show_bin"] is bool b ? b : Cfg.Str("mode") == "taskbar";
+        public void StartBin()
+        {
+            if (Bin != null) return;
+            var bc = Cfg.Load("RecycleBin.json", BinView.Defaults());
+            if (_demo) bc.Persist = false;
+            if (bc.NumOrNull("v") == null) { bc["v"] = 1; if (Cfg.Bool("link_themes", true)) foreach (var k in Shared) bc[k] = Cfg[k]; bc.Save(); }      // new: looks like the others
+            Bin = new BinView(bc) { Suite = this };
+            Bin.Start();
+            if (_demo) Bin.Show(Demo.Bin); else Bin.Watch();
+        }
+        public void StopBin() { var w = Bin; Bin = null; if (w == null) return; w.Shutdown(); w.Close(); w.Dispose(); }
+        public void SetBin(bool on) { Cfg["show_bin"] = on; Cfg.Save(); if (on) StartBin(); else StopBin(); }
 
         // ---- updates (GitHub releases tagged vX.Y.Z) ------------------------------------------------
         void SetUpdateSource()
@@ -153,7 +170,7 @@ namespace BatteryWidget
             }) { IsBackground = true }.Start();
         }
 
-        public bool IsOn(WidgetWindow w) => w is BatteryView ? Cfg.Bool("show_battery", true) : w is WeatherView ? Cfg.Bool("show_weather", true) : Cfg.Bool("show_system", true);
+        public bool IsOn(WidgetWindow w) => w is BatteryView ? Cfg.Bool("show_battery", true) : w is WeatherView ? Cfg.Bool("show_weather", true) : w is BinView ? BinOn : Cfg.Bool("show_system", true);
 
         public static Cfg LoadSystemCfg()
         {
@@ -197,7 +214,7 @@ namespace BatteryWidget
 
         public void ToggleVisible()
         {
-            var ws = new WidgetWindow[] { Battery, System, Weather }.Where(w => w != null && IsOn(w) && w.IsHandleCreated).ToList();
+            var ws = new WidgetWindow[] { Battery, System, Weather, Bin }.Where(w => w != null && IsOn(w) && w.IsHandleCreated).ToList();
             bool show = !ws.Any(w => w.Visible);
             foreach (var w in ws) w.Visible = show;
         }
@@ -231,6 +248,7 @@ namespace BatteryWidget
             Menus.Item(it, "Battery widget", () => SetBattery(!Cfg.Bool("show_battery", true)), Cfg.Bool("show_battery", true));
             Menus.Item(it, "System monitor", () => SetSystem(!Cfg.Bool("show_system", true)), Cfg.Bool("show_system", true));
             Menus.Item(it, "Weather", () => SetWeather(!Cfg.Bool("show_weather", true)), Cfg.Bool("show_weather", true));
+            Menus.Item(it, "Recycle bin", () => SetBin(!BinOn), BinOn);
         }
 
         void UpdateItems(ToolStripItemCollection it, Theme t)
@@ -280,6 +298,12 @@ namespace BatteryWidget
                 var tmpw = new ContextMenuStrip(); Weather.FillMenu(tmpw, false);
                 foreach (var x in tmpw.Items.Cast<ToolStripItem>().ToList()) wm.DropDownItems.Add(x);
             }
+            if (Bin != null)
+            {
+                var bm = Menus.Sub(it, "Recycle bin", t);
+                var tmpb = new ContextMenuStrip(); Bin.FillMenu(tmpb, false);
+                foreach (var x in tmpb.Items.Cast<ToolStripItem>().ToList()) bm.DropDownItems.Add(x);
+            }
             if (System != null)
             {
                 var s = Menus.Sub(it, "System monitor", t);
@@ -312,7 +336,7 @@ namespace BatteryWidget
         }
 
         // ---- one theme for all widgets (or each its own) ------------------------------------------------
-        public IEnumerable<WidgetWindow> Widgets => new WidgetWindow[] { Battery, System, Weather }.Where(w => w != null && !w.IsDisposed);
+        public IEnumerable<WidgetWindow> Widgets => new WidgetWindow[] { Battery, System, Weather, Bin }.Where(w => w != null && !w.IsDisposed);
         static readonly string[] Shared = { "theme", "accent", "blend" };
         public void ThemeChanged(WidgetWindow src, string key, object value)
         {
@@ -337,6 +361,7 @@ namespace BatteryWidget
             var s = w.LayoutSize;
             if (w is SystemView) return new Point(cx - s.Width - gap, cy - s.Height / 2);
             if (w is WeatherView) return new Point(cx + gap, cy - s.Height / 2);
+            if (w is BinView) return new Point(cx - s.Width / 2, cy + (int)(240 * WidgetWindow.Dpi));
             return new Point(cx - s.Width / 2, cy + (int)(170 * WidgetWindow.Dpi));
         }
 
@@ -344,6 +369,14 @@ namespace BatteryWidget
         public double? TaskbarSlot(WidgetWindow w, TaskbarInfo tb)
         {
             double run = w.TrayOffset(tb), gap = 6 * WidgetWindow.Dpi;
+            if (w is BinView)                                              // the first gap from the clock that's wide enough
+            {
+                int size = tb.Horizontal ? w.LayoutSize.Width : w.LayoutSize.Height;
+                foreach (var o in Widgets.Where(x => x != w && x.TaskbarMode && IsOn(x) && x.LayoutSize.Width > 10)
+                                         .Select(x => new { Off = x.C.NumOrNull("tb_offset") ?? TaskbarSlot(x, tb) ?? run, Len = tb.Horizontal ? x.LayoutSize.Width : x.LayoutSize.Height }).OrderBy(x => x.Off))
+                    if (o.Off < run + size + gap && o.Off + o.Len + gap > run) run = o.Off + o.Len + gap;
+                return run;
+            }
             foreach (var o in new WidgetWindow[] { Battery, Weather, System })
             {
                 if (o == w) return run;
@@ -352,6 +385,12 @@ namespace BatteryWidget
                 run = off + (tb.Horizontal ? o.LayoutSize.Width : o.LayoutSize.Height) + gap;
             }
             return run;
+        }
+
+        /// <summary>A taskbar widget changed size: the others that weren't put somewhere by hand line up again.</summary>
+        public void MakeRoom(WidgetWindow changed)
+        {
+            foreach (var o in Widgets.Where(x => x != changed && x.TaskbarMode && x.IsHandleCreated && x.C.NumOrNull("tb_offset") == null).ToList()) o.DockToTaskbar();
         }
 
         // ---- widgets that stick together ---------------------------------------------------------------
@@ -396,7 +435,7 @@ namespace BatteryWidget
         }
 
         // ---- leaving ---------------------------------------------------------------------------------------
-        public void SaveAll() { Cfg.Save(); Battery?.Save(); System?.Save(); Weather?.Save(); }
+        public void SaveAll() { Cfg.Save(); Battery?.Save(); System?.Save(); Weather?.Save(); Bin?.Save(); }
 
         public void RestartAll(string args = "--restarted")
         {
@@ -408,7 +447,7 @@ namespace BatteryWidget
         public void QuitAll()
         {
             SaveAll();
-            foreach (var w in new WidgetWindow[] { Weather, System, Battery }) if (w != null) try { w.Shutdown(); } catch { }
+            foreach (var w in new WidgetWindow[] { Bin, Weather, System, Battery }) if (w != null) try { w.Shutdown(); } catch { }
             try { Pin?.Dispose(); } catch { }                                 // pinned windows go back to normal
             if (Tray != null) { Tray.Visible = false; Tray.Dispose(); }
             Application.DoEvents();
@@ -473,6 +512,8 @@ namespace BatteryWidget
                 ",\"sunset\":" + J(days.Select(d => "\"" + d.AddHours(15.9).ToString("yyyy-MM-ddTHH:mm", inv) + "\"")) +
                 ",\"wind_speed_10m_max\":" + J(days.Select(d => "6.5")) + "}}";
         }
+
+        public static readonly BinState Bin = new BinState { Known = true, Items = 12, Bytes = 356L << 20 };
 
         public static List<Reading> Readings() => new List<Reading> {
             new Reading("demo:mouse", "G502 X LIGHTSPEED", "mouse", 82), new Reading("demo:kb", "MonsGeek M1 V5", "keyboard", 54, true),
@@ -566,8 +607,28 @@ namespace BatteryWidget
                 {
                     var det = new WeatherDetail(w);
                     using (var b = new Bitmap(det.Width, det.Height)) { using (var g = Graphics.FromImage(b)) { g.Clear(det.BackColor); det.PaintAll(g); } b.Save(Path.Combine(dir, "weather_detail.png")); }
-                    using (var b = Toast.Preview("moon", "Screen turns off after 10 minutes", "When the PC is idle. Change it any time with the moon button.", w.MenuTheme)) b.Save(Path.Combine(dir, "toast.png"));
+                    using (var b = Toast.Preview("screen", "Screen turns off after 10 minutes", "When the PC is idle. Change it any time with the screen button.", w.MenuTheme)) b.Save(Path.Combine(dir, "toast.png"));
                 }
+                WinUtil.SimTaskbar = null;
+            }
+            // every taskbar look, dark and light, and the recycle bin
+            foreach (bool light in new[] { false, true })
+            {
+                string tone = light ? "_light" : "";
+                WinUtil.SimTaskbar = new TaskbarInfo { Edge = "bottom", Rect = new Rectangle(0, 1032, 1920, 48) };
+                foreach (var l in BatteryView.Looks)
+                {
+                    var w = new BatteryView(mk(BatteryView.Defaults(), new Dictionary<string, object> { { "theme", light ? "Light" : "Dark" }, { "mode", "taskbar" }, { "tb_look", l[0] } }), null) { SimLight = light };
+                    w.OnReadings(Demo.Readings());
+                    using (var b = w.RenderToBitmap()) b.Save(Path.Combine(dir, "look_" + l[0] + tone + ".png"));
+                }
+                foreach (var full in new[] { false, true })
+                    foreach (var labels in new[] { false, true })
+                    {
+                        var w = new BinView(mk(BinView.Defaults(), new Dictionary<string, object> { { "theme", light ? "Light" : "Dark" }, { "show_labels", labels } })) { SimLight = light };
+                        w.Show(full ? Demo.Bin : new BinState { Known = true });
+                        using (var b = w.RenderToBitmap()) b.Save(Path.Combine(dir, "bin_" + (full ? "full" : "empty") + (labels ? "_labels" : "") + tone + ".png"));
+                    }
                 WinUtil.SimTaskbar = null;
             }
             Console.WriteLine("previews in " + dir);

@@ -45,7 +45,8 @@ namespace BatteryWidget
                 var ib = new RectangleF(card.X + 14 * s, card.Y + card.Height / 2 - 15 * s, 30 * s, 30 * s);
                 using (var b = new SolidBrush(Draw.A(pal.Accent, 46))) g.FillEllipse(b, ib);
                 var ii = RectangleF.Inflate(ib, -7 * s, -7 * s);
-                if (icon == "moon") Draw.Moon(g, ii, pal.Accent);
+                if (icon == "screen") Draw.DeviceIcon(g, "screen", RectangleF.Inflate(ii, 2 * s, 2 * s), pal.Accent);
+                else if (icon == "bin") Draw.Bin(g, RectangleF.Inflate(ii, 2 * s, 2 * s), pal.Accent, false, false);
                 else if (icon.StartsWith("wx:")) WxIcons.Paint(g, int.Parse(icon.Substring(3)), true, ii, pal);
                 else Draw.SysIcon(g, icon, ii, pal.Accent);
                 float tx = ib.Right + 12 * s;
@@ -87,7 +88,7 @@ namespace BatteryWidget
             if (_ms > _life + 420) { _t.Stop(); Close(); }
         }
 
-        /// <summary>icon: a system icon name, "moon", or "wx:CODE" for a weather icon.</summary>
+        /// <summary>icon: a system icon name, "screen", "bin", or "wx:CODE" for a weather icon.</summary>
         public static void Show(string icon, string title, string text, Theme pal, int lifeMs = 3200)
         {
             try

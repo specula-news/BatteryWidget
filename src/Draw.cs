@@ -250,6 +250,13 @@ namespace BatteryWidget
                     using (var rp = Round(new RectangleF(2.2f, 7, 19.6f, 11), 5.5f)) g.DrawPath(p, rp);
                     g.DrawLine(p, 6.2f, 12.5f, 9.4f, 12.5f); g.DrawLine(p, 7.8f, 10.9f, 7.8f, 14.1f); Dots(g, c, 2.4f, 15.6f, 11.2f, 17.8f, 13.6f);
                 }
+                else if (kind == "screen" && variant == 3) Moon(g, new RectangleF(3, 3, 18, 18), c);
+                else if (kind == "screen")                                                        // the screen-off timer
+                {
+                    using (var rp = Round(new RectangleF(2, 3.4f, 20, 13.4f), 2.4f)) using (var fb = new SolidBrush(A(c, c.A / 9))) { g.FillPath(fb, rp); g.DrawPath(p, rp); }   // a faint fill: in the taskbar, only what is painted can be clicked
+                    g.DrawLine(p, 12, 17, 12, 20.6f); g.DrawLine(p, 8, 20.6f, 16, 20.6f);
+                    ScreenSign(g, c, variant);
+                }
                 else if (kind == "__scan__") { g.DrawLine(p, 12, 6, 12, 18); g.DrawLine(p, 6, 12, 18, 12); }
                 else if (kind == "other" && variant == 1)
                 {
@@ -278,6 +285,167 @@ namespace BatteryWidget
             new[] { "headset", "0", "Headphones" }, new[] { "headset", "1", "Headset with mic" }, new[] { "headset", "2", "Earbuds" },
             new[] { "controller", "0", "Controller" }, new[] { "controller", "1", "Controller – classic" },
             new[] { "other", "0", "Battery" }, new[] { "other", "1", "Speaker" }, new[] { "other", "2", "Watch" } };
+        public static readonly string[] ScreenIcons = { "Screen with moon", "Screen with clock", "Screen with power sign", "Moon" };
+
+        /// <summary>What the screen button's screen shows.</summary>
+        static void ScreenSign(Graphics g, Color c, int variant)
+        {
+            if (variant == 0) { Moon(g, new RectangleF(8.5f, 6.4f, 7.2f, 7.2f), c); return; }
+            using (var p = P(c, 1.6f))
+            {
+                if (variant == 1) { g.DrawEllipse(p, 12 - 3.7f, 10.1f - 3.7f, 7.4f, 7.4f); g.DrawLines(p, new[] { new PointF(12, 8.2f), new PointF(12, 10.3f), new PointF(13.5f, 10.3f) }); }
+                else { g.DrawArc(p, 12 - 3.3f, 10.6f - 3.3f, 6.6f, 6.6f, -50, 280); g.DrawLine(p, 12, 6.2f, 12, 9.8f); }
+            }
+        }
+
+        // ---- the same icons as solid shapes, filled up to a level ------------------------------
+        class SolidIcon { public Bitmap B; public int Top, Bottom; }             // Top, Bottom: the rows that hold something
+        static readonly Dictionary<string, SolidIcon> Solids = new Dictionary<string, SolidIcon>();
+
+        /// <summary>An icon as a solid shape. level 0–1: only that much of it, from the bottom up.</summary>
+        public static void Solid(Graphics g, string kind, RectangleF r, Color c, int variant = 0, float level = 1)
+        {
+            int px = Math.Max(8, (int)Math.Round(r.Width));
+            string key = kind + "|" + variant + "|" + px + "|" + c.ToArgb();
+            SolidIcon s;
+            if (!Solids.TryGetValue(key, out s))
+            {
+                if (Solids.Count > 120) { foreach (var o in Solids.Values) o.B.Dispose(); Solids.Clear(); }
+                Solids[key] = s = MakeSolid(kind, variant, px, c);
+            }
+            int top = (int)Math.Round(s.Bottom - (s.Bottom - s.Top) * Math.Max(0, Math.Min(1, level)));
+            if (top >= s.Bottom) return;
+            var st = g.Save();
+            g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half;     // pixel for pixel
+            g.DrawImage(s.B, new Rectangle((int)Math.Round(r.X), (int)Math.Round(r.Y) + top, px, px - top), new Rectangle(0, top, px, px - top), GraphicsUnit.Pixel);
+            g.Restore(st);
+        }
+
+        static SolidIcon MakeSolid(string kind, int variant, int px, Color c)
+        {
+            // drawn white on black, then the brightness becomes the see-through part: smooth edges, also around the cut-outs
+            var s = new SolidIcon { B = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb), Top = px, Bottom = 0 };
+            using (var m = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(m)) { Hq(g); g.Clear(Color.Black); g.ScaleTransform(px / 24f, px / 24f); SolidShape(g, kind, variant); }
+                for (int y = 0; y < px; y++)
+                    for (int x = 0; x < px; x++)
+                    {
+                        int a = m.GetPixel(x, y).R;
+                        s.B.SetPixel(x, y, Color.FromArgb(a * c.A / 255, c.R, c.G, c.B));
+                        if (a > 90) { s.Top = Math.Min(s.Top, y); s.Bottom = Math.Max(s.Bottom, y + 1); }
+                    }
+            }
+            return s;
+        }
+
+        static void SolidShape(Graphics g, string kind, int variant)
+        {
+            Color white = Color.White, black = Color.Black;
+            DeviceIcon(g, kind, new RectangleF(0, 0, 24, 24), white, variant);
+            Action<GraphicsPath> fill = path => { using (path) using (var b = new SolidBrush(white)) g.FillPath(b, path); };
+            using (var k = P(black, 1.5f))
+            {
+                if (kind == "mouse" && variant == 1)
+                {
+                    var path = new GraphicsPath();
+                    path.AddBezier(12, 2.2f, 16.9f, 2.2f, 18.7f, 5.6f, 18.7f, 10); path.AddLine(18.7f, 10, 18.4f, 15.6f);
+                    path.AddBezier(18.4f, 15.6f, 18.1f, 19.8f, 15.5f, 21.8f, 12, 21.8f); path.AddBezier(12, 21.8f, 8.5f, 21.8f, 5.9f, 19.8f, 5.6f, 15.6f);
+                    path.AddLine(5.6f, 15.6f, 5.3f, 10); path.AddBezier(5.3f, 10, 5.3f, 5.6f, 7.1f, 2.2f, 12, 2.2f); path.CloseFigure();
+                    fill(path);
+                    g.DrawLine(k, 12, 4.6f, 12, 9); g.DrawLine(k, 8, 11.4f, 8, 12.4f); g.DrawLine(k, 8, 14.4f, 8, 15.4f);
+                }
+                else if (kind == "mouse" && variant == 2)
+                {
+                    var st = g.Save(); g.TranslateTransform(12.6f, 11.2f); g.RotateTransform(-22);
+                    fill(Round(new RectangleF(-5, -9.2f, 10, 18.4f), 5)); g.DrawLine(k, 0, -7, 0, -2.6f); g.Restore(st);
+                }
+                else if (kind == "mouse") { fill(Round(new RectangleF(6.5f, 2, 11, 20), 5.5f)); g.DrawLine(k, 12, 4.4f, 12, 9.5f); g.DrawLine(k, 6.5f, 9.8f, 17.5f, 9.8f); }
+                else if (kind == "keyboard" && variant == 1)
+                {
+                    var path = new GraphicsPath(); path.AddPolygon(new[] { new PointF(2.4f, 17.6f), new PointF(21.6f, 17.6f), new PointF(19.4f, 7.4f), new PointF(4.6f, 7.4f) }); fill(path);
+                    Dots(g, black, 1.9f, 7.4f, 10.4f, 10.3f, 10.4f, 13.2f, 10.4f, 16.1f, 10.4f, 6.6f, 13.2f, 9.6f, 13.2f, 12.6f, 13.2f, 15.6f, 13.2f, 17.6f, 13.2f);
+                    g.DrawLine(k, 8.6f, 15.6f, 15.4f, 15.6f);
+                }
+                else if (kind == "keyboard" && variant == 2)
+                {
+                    fill(Round(new RectangleF(3.6f, 5, 16.8f, 15), 3.4f));
+                    using (var rp = Round(new RectangleF(6.6f, 6.8f, 10.8f, 8.8f), 2.2f)) g.DrawPath(k, rp);
+                }
+                else if (kind == "keyboard")
+                {
+                    fill(Round(new RectangleF(2, 5.5f, 20, 13), 2.5f));
+                    Dots(g, black, 1.9f, 6.2f, 9.6f, 9.4f, 9.6f, 12.6f, 9.6f, 15.8f, 9.6f, 17.9f, 12.4f, 7.8f, 12.4f, 11, 12.4f, 14.2f, 12.4f);
+                    g.DrawLine(k, 8, 15.4f, 16, 15.4f);
+                }
+                else if (kind == "headset" && variant == 2)
+                {
+                    foreach (float x in new[] { 8.2f, 15.8f }) { var path = new GraphicsPath(); path.AddEllipse(x - 3.2f, 4.4f, 6.4f, 6.4f); fill(path); }
+                }
+                else if (kind == "headset") { fill(Round(new RectangleF(2.8f, 12, 4.4f, 8), 2)); fill(Round(new RectangleF(16.8f, 12, 4.4f, 8), 2)); }
+                else if (kind == "controller")
+                {
+                    if (variant == 1)
+                    {
+                        var path = new GraphicsPath();
+                        path.AddLine(7, 7.4f, 17, 7.4f); path.AddBezier(17, 7.4f, 20.6f, 7.4f, 22, 10, 22, 13.6f); path.AddBezier(22, 13.6f, 22, 17.2f, 20.6f, 18.6f, 19.2f, 18.6f);
+                        path.AddBezier(19.2f, 18.6f, 17.6f, 18.6f, 16.8f, 16.2f, 15.4f, 15.2f); path.AddLine(15.4f, 15.2f, 8.6f, 15.2f);
+                        path.AddBezier(8.6f, 15.2f, 7.2f, 16.2f, 6.4f, 18.6f, 4.8f, 18.6f); path.AddBezier(4.8f, 18.6f, 3.4f, 18.6f, 2, 17.2f, 2, 13.6f);
+                        path.AddBezier(2, 13.6f, 2, 10, 3.4f, 7.4f, 7, 7.4f); path.CloseFigure();
+                        fill(path);
+                        g.DrawLine(k, 5.8f, 11.4f, 9, 11.4f); g.DrawLine(k, 7.4f, 9.8f, 7.4f, 13); Dots(g, black, 2.2f, 15.8f, 10.4f, 18, 12.6f);
+                    }
+                    else
+                    {
+                        fill(Round(new RectangleF(2.2f, 7, 19.6f, 11), 5.5f));
+                        g.DrawLine(k, 6.2f, 12.5f, 9.4f, 12.5f); g.DrawLine(k, 7.8f, 10.9f, 7.8f, 14.1f); Dots(g, black, 2.2f, 15.6f, 11.2f, 17.8f, 13.6f);
+                    }
+                }
+                else if (kind == "screen" && variant != 3) { fill(Round(new RectangleF(2, 3.4f, 20, 13.4f), 2.4f)); ScreenSign(g, black, variant); }
+                else if (kind == "other" && variant == 1)
+                {
+                    fill(Round(new RectangleF(6, 2.4f, 12, 19.2f), 2.6f));
+                    g.DrawEllipse(k, 12 - 3.4f, 14.6f - 3.4f, 6.8f, 6.8f); g.DrawEllipse(k, 12 - 1.4f, 7 - 1.4f, 2.8f, 2.8f);
+                }
+                else if (kind == "other" && variant == 2)
+                {
+                    fill(Round(new RectangleF(6.4f, 6.6f, 11.2f, 10.8f), 3.2f));
+                    g.DrawLine(k, 12, 12, 12, 9.4f); g.DrawLine(k, 12, 12, 14, 12);
+                }
+                else if (kind == "other") fill(Round(new RectangleF(2.5f, 7, 16.5f, 10), 2.4f));
+            }
+        }
+
+        /// <summary>The recycle bin: empty with its lid on, or open with paper sticking out.</summary>
+        public static void Bin(Graphics g, RectangleF r, Color c, bool full, bool solid)
+        {
+            var st = g.Save();
+            g.TranslateTransform(r.X, r.Y);
+            g.ScaleTransform(r.Width / 24f, r.Height / 24f);
+            using (var body = new GraphicsPath())
+            using (var p = P(c))
+            using (var b = new SolidBrush(c))
+            {
+                float top = full ? 10.6f : 6.4f;
+                body.AddLine(full ? 5.4f : 5, top, 6.4f, 19.2f); body.AddBezier(6.4f, 19.2f, 6.6f, 20.9f, 7.3f, 21.6f, 8.9f, 21.6f);
+                body.AddLine(8.9f, 21.6f, 15.1f, 21.6f); body.AddBezier(15.1f, 21.6f, 16.7f, 21.6f, 17.4f, 20.9f, 17.6f, 19.2f); body.AddLine(17.6f, 19.2f, full ? 18.6f : 19, top);
+                if (full)
+                {
+                    g.FillPolygon(b, new[] { new PointF(5.6f, 8.3f), new PointF(4.4f, 3.4f), new PointF(9.6f, 1.6f), new PointF(11.3f, 8.3f) });            // two sheets
+                    g.FillPolygon(b, new[] { new PointF(12.9f, 8.3f), new PointF(13.4f, 2.2f), new PointF(19.4f, 3.6f), new PointF(18.4f, 8.3f) });
+                }
+                using (var fb = new SolidBrush(A(c, solid ? c.A : full ? (int)(c.A * 0.34) : c.A / 9))) g.FillPath(fb, body);   // faint when empty, so that all of it can be clicked
+                g.DrawPath(p, body);
+                g.DrawLine(p, 3.2f, top, 20.8f, top);
+                if (!full)
+                {
+                    g.DrawLines(p, new[] { new PointF(9, 6.2f), new PointF(9.6f, 3.2f), new PointF(14.4f, 3.2f), new PointF(15, 6.2f) });
+                    if (!solid) { g.DrawLine(p, 10, 11, 10.3f, 17.2f); g.DrawLine(p, 14, 11, 13.7f, 17.2f); }
+                }
+            }
+            g.Restore(st);
+        }
+
         public static readonly string[][] ColorKinds = { new[] { "mouse", "Mouse" }, new[] { "keyboard", "Keyboard" }, new[] { "headset", "Headset" },
             new[] { "controller", "Controller" }, new[] { "other", "Other devices" } };
 

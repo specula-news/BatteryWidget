@@ -70,11 +70,11 @@ namespace BatteryWidget
             new HeadsetProvider(), new HeadsetControlProvider(), new HidBatteryProvider(), new BluetoothProvider() };
     }
 
-    public class BatteryView : WidgetWindow
+    public partial class BatteryView : WidgetWindow
     {
         public static Dictionary<string, object> Defaults() => new Dictionary<string, object> {
             { "theme", "Dark" }, { "accent", null }, { "mode", "desktop" }, { "layout", "horizontal" }, { "scale", 1.0 }, { "opacity", 1.0 },
-            { "stacking", "bottom" }, { "show_names", false }, { "show_moon", true }, { "background", true }, { "tb_background", false },
+            { "stacking", "bottom" }, { "show_names", false }, { "show_moon", true }, { "background", true }, { "tb_background", false }, { "tb_look", "rings" },
             { "tb_offset", null }, { "tb_embed", true }, { "tb_hide_fullscreen", true }, { "locked", false }, { "pos", null },
             { "interval_s", 60 }, { "low_threshold", 15 }, { "notify", true }, { "ring_mode", "level" }, { "ring_color", "#7C5CFF" },
             { "kind_colors", new Dictionary<string, object>() }, { "icon_variants", new Dictionary<string, object>() },
@@ -232,9 +232,12 @@ namespace BatteryWidget
 
         float NumWidth(Graphics g, float fp) => Fonts.Width(g, "100", Fonts.Get(fp, FontStyle.Regular, true, true)) + Fonts.Width(g, "%", Fonts.Get(fp * 0.62f, FontStyle.Regular, true)) + fp * 0.08f;
 
+        protected override bool HoverPads => true;
         protected override SizeF DoLayout(Graphics g)
         {
             var items = Items.Count > 0 ? Items : new List<Reading> { ScanItem };
+            _look = TaskbarMode && Tb.Horizontal && Items.Count > 0 ? C.Str("tb_look", "rings") : "rings";
+            if (_look != "rings" && !LookSize.ContainsKey(_look)) _look = "rings";
             return TaskbarMode ? LayoutTaskbar(g, items) : LayoutDesktop(g, items);
         }
 
@@ -284,6 +287,7 @@ namespace BatteryWidget
             bool moon = C.Bool("show_moon", true);
             float G = C.Bool("locked") ? 0 : 14 * Dpi;
             _names = false;
+            if (_look != "rings") return LayoutLook(g, items, G, moon);
             float w, h;
             if (Tb.Horizontal || T >= 110 * Dpi)
             {
@@ -297,7 +301,7 @@ namespace BatteryWidget
                     float x0 = padx + G;
                     for (int i = 0; i < n; i++) AddCell(new RectangleF(x0 + i * (itemW + between), 0, itemW, h), items[i]);
                     w = x0 + n * itemW + (n - 1) * between + padx;
-                    if (moon) { float m = Math.Max(16 * Dpi, _d * 0.78f); MoonRect = new RectangleF(w - padx + between * 0.5f, (h - m) / 2, m, m); w += between * 0.5f + m; }
+                    if (moon) { float m = Math.Max(18 * Dpi, _d * 0.92f); MoonRect = new RectangleF(w - padx + between * 0.5f, (h - m) / 2, m, m); w += between * 0.5f + m; }
                     if (G > 0) GripRect = new RectangleF(3 * Dpi, h * 0.2f, G - 2 * Dpi, h * 0.6f);
                 }
                 else
@@ -305,7 +309,7 @@ namespace BatteryWidget
                     w = T; float itemH = _d + 6 * Dpi, y0 = 8 * Dpi + G;
                     for (int i = 0; i < n; i++) AddCell(new RectangleF((T - itemW) / 2, y0 + i * (itemH + 6 * Dpi), itemW, itemH), items[i]);
                     h = y0 + n * itemH + (n - 1) * 6 * Dpi + 8 * Dpi;
-                    if (moon) { float m = Math.Max(16 * Dpi, _d * 0.78f); MoonRect = new RectangleF((T - m) / 2, h - 2 * Dpi, m, m); h += 6 * Dpi + m; }
+                    if (moon) { float m = Math.Max(18 * Dpi, _d * 0.92f); MoonRect = new RectangleF((T - m) / 2, h - 2 * Dpi, m, m); h += 6 * Dpi + m; }
                     if (G > 0) GripRect = new RectangleF(T * 0.2f, 3 * Dpi, T * 0.6f, G - 2 * Dpi);
                 }
             }
@@ -318,7 +322,7 @@ namespace BatteryWidget
                 w = T;
                 for (int i = 0; i < n; i++) AddCell(new RectangleF(2, y0 + i * (itemH + between), T - 4, itemH), items[i]);
                 h = y0 + n * itemH + (n - 1) * between + pad;
-                if (moon) { float m = Math.Max(16 * Dpi, _d * 0.8f); MoonRect = new RectangleF((T - m) / 2, h - pad + between, m, m); h += between + m; }
+                if (moon) { float m = Math.Max(18 * Dpi, _d * 0.92f); MoonRect = new RectangleF((T - m) / 2, h - pad + between, m, m); h += between + m; }
                 if (G > 0) GripRect = new RectangleF(T * 0.2f, 3 * Dpi, T * 0.6f, G - 2 * Dpi);
             }
             return new SizeF(w, h);
@@ -339,7 +343,8 @@ namespace BatteryWidget
                 }
             }
             else using (var b = new SolidBrush(Color.FromArgb(1, 0, 0, 0))) g.FillRectangle(b, 0, 0, LayoutSize.Width, LayoutSize.Height);
-            foreach (var c in Cells) PaintChip(g, c.R, (Reading)c.Item);
+            if (_look != "rings") PaintLook(g);
+            else foreach (var c in Cells) PaintChip(g, c.R, (Reading)c.Item);
             if (MoonRect.HasValue) PaintMoon(g, MoonRect.Value);
         }
 
@@ -408,7 +413,7 @@ namespace BatteryWidget
             float wNum = Fonts.Width(g, num, big), wSign = sign != "" ? Fonts.Width(g, sign, small) + _fp * 0.05f : 0;
             float x = center ? rect.Left + rect.Width / 2 - (wPre + wNum + wSign) / 2 : rect.Left;
             float baseY = rect.Top + rect.Height / 2 + (Fonts.Ascent(big) - Fonts.Descent(big)) / 2;
-            bool low = r.Percent.HasValue && r.Online && !r.Charging && r.Percent <= C.Int("low_threshold", 15);
+            bool low = IsLow(r);
             using (var sb = new SolidBrush(Fade(Pal.Sub, alpha)))
             using (var nb = new SolidBrush(Fade(low ? Pal.Bad : r.Kind == "__scan__" ? Pal.Sub : Pal.Text, alpha)))
             {
@@ -509,6 +514,8 @@ namespace BatteryWidget
             Suite?.ThemeChanged(this, key, value);
         }
 
+        void SetLook(string look) { Set("tb_look", look); Suite?.Bin?.Relayout(); }      // the recycle bin's icon goes with it
+
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
             var t = MenuTheme;
@@ -543,10 +550,11 @@ namespace BatteryWidget
             }
             else
             {
-                Menus.Item(li, "Follows the taskbar (horizontal / vertical)", null, null, false);
+                foreach (var lk in Looks) { string k = lk[0]; Menus.Item(li, lk[1], () => SetLook(k), C.Str("tb_look", "rings") == k, k == "rings" || Tb == null || Tb.Horizontal); }
+                Menus.Sep(li);
                 Menus.Item(li, "Background", () => Set("tb_background", !C.Bool("tb_background")), C.Bool("tb_background"));
             }
-            Menus.Item(li, "Moon button (screen-off timer)", () => Set("show_moon", !C.Bool("show_moon", true)), C.Bool("show_moon", true));
+            Menus.Item(li, "Screen button (screen-off timer)", () => Set("show_moon", !C.Bool("show_moon", true)), C.Bool("show_moon", true));
             SizeOpacity(li, t);
             PositionMenu(it, t);
             var scr = Menus.Sub(it, "Screen off after", t);
@@ -622,6 +630,8 @@ namespace BatteryWidget
                 Menus.Item(col.DropDownItems, k[1] + "…", () => PickKindColor(kind), null, true,
                     Draw.Preview(false, kind, (int)(Cfg.N(iv, kind) ?? 0), cur != null ? Theme.C(cur) : Color.FromArgb(255, t.Text)));
             }
+            string sc = Cfg.S(kc, "screen"); var screenColor = sc != null ? Theme.C(sc) : Color.FromArgb(255, t.Text);
+            Menus.Item(col.DropDownItems, "Screen button…", () => PickKindColor("screen"), null, true, Draw.Preview(false, "screen", (int)(Cfg.N(iv, "screen") ?? 0), screenColor));
             if (kc.Count > 0) { Menus.Sep(col.DropDownItems); Menus.Item(col.DropDownItems, "Reset icon colors", () => { kc.Clear(); Set("kind_colors", kc, false); }); }
             var icons = Menus.Sub(th.DropDownItems, "Icons", t);
             foreach (var k in Draw.ColorKinds)
@@ -636,6 +646,12 @@ namespace BatteryWidget
                     Menus.Item(sub.DropDownItems, d[2] + (curV == v ? "   ✓" : ""), () => { iv[kind] = v; Set("icon_variants", iv, false); }, null, true,
                         Draw.Preview(false, kind, v, cc != null ? Theme.C(cc) : Color.FromArgb(255, t.Text)));
                 }
+            }
+            var si = Menus.Sub(icons.DropDownItems, "Screen button", t);
+            for (int i = 0; i < Draw.ScreenIcons.Length; i++)
+            {
+                int v = i; bool cur = (int)(Cfg.N(iv, "screen") ?? 0) == v;
+                Menus.Item(si.DropDownItems, Draw.ScreenIcons[i] + (cur ? "   ✓" : ""), () => { iv["screen"] = v; Set("icon_variants", iv, false); }, null, true, Draw.Preview(false, "screen", v, screenColor));
             }
             Menus.Item(icons.DropDownItems, "Per device: Find devices…", OpenScanner);
         }
