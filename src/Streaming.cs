@@ -41,13 +41,13 @@ namespace BatteryWidget
     {
         public static Dictionary<string, object> Defaults()
         {
-            var d = IconDefaults(); d["link"] = ""; d["name"] = ""; d["dev"] = ""; d["popups"] = true; d["seen"] = 0.0; return d;
+            var d = IconDefaults(); d["link"] = ""; d["name"] = ""; d["dev"] = ""; d["popups"] = true; d["hide_bar"] = true; d["seen"] = 0.0; return d;
         }
 
         public readonly List<ChatMsg> Messages = new List<ChatMsg>();
         public int Unread { get; private set; }
         public bool Live { get; private set; }
-        StreamLink _link; StreamRoom _room; ChatPopup _popup;
+        StreamLink _link; StreamRoom _room; ChatPopup _popup; ShareBar _bar;
         readonly System.Windows.Forms.Timer _t = new System.Windows.Forms.Timer { Interval = 5000 };
         List<string> _others = new List<string>(), _othersLive = new List<string>(); bool _there, _online; string _problem;
 
@@ -67,13 +67,16 @@ namespace BatteryWidget
         {
             _room?.Stop(); _room = null; _link = StreamLink.Parse(C.Str("link", "")); lock (Messages) Messages.Clear(); Unread = 0;
             if (_link != null && C.Str("link") != _link.Base) { C["link"] = _link.Base; Fresh(); Save(); }      // a link from before 4.1.13 had a room of its own
-            LookAgain();
+            LookAgain(); Bar();
             if (_link == null) return;
             var r = _room = new StreamRoom(_link, Dev);
             r.Changed += () => Suite?.OnUi(() => { if (r == _room) LookAgain(); });
             r.Message += (m, fresh) => Suite?.OnUi(() => { if (r == _room) Arrived(m); });
             r.Start(); _t.Start();
         }
+
+        /// <summary>Chrome's "… is sharing a window" bar goes away by itself, for this page only.</summary>
+        void Bar() { _bar?.Dispose(); _bar = _link != null && C.Bool("hide_bar", true) ? new ShareBar(_link.Base) : null; }
 
         /// <summary>What was written before now is not news.</summary>
         void Fresh() => C["seen"] = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
@@ -148,8 +151,8 @@ namespace BatteryWidget
             }
         }
         public override void RefreshNow() { }
-        public override void Shutdown() { _t.Stop(); _room?.Stop(); try { _popup?.Dispose(); } catch { } base.Shutdown(); }
-        protected override void Dispose(bool d) { if (d) { _t.Dispose(); _room?.Stop(); _popup?.Dispose(); } base.Dispose(d); }
+        public override void Shutdown() { _t.Stop(); _room?.Stop(); _bar?.Dispose(); _bar = null; try { _popup?.Dispose(); } catch { } base.Shutdown(); }
+        protected override void Dispose(bool d) { if (d) { _t.Dispose(); _room?.Stop(); _bar?.Dispose(); _popup?.Dispose(); } base.Dispose(d); }
 
         // ---- how it looks --------------------------------------------------------------------------
         protected override string Id => "stream";
@@ -181,6 +184,7 @@ namespace BatteryWidget
                 Menus.Item(it, "Copy the address", () => { try { Clipboard.SetText(_link.Base); Toast.Show("stream", "Address copied", "Everybody who opens it can watch and write.", MenuTheme, 4500); } catch { } });
                 Menus.Sep(it);
                 Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
+                Menus.Item(it, "Hide Chrome's sharing bar", () => { Set("hide_bar", !C.Bool("hide_bar", true)); Bar(); }, C.Bool("hide_bar", true));
                 Menus.Item(it, "Address and name…", SetUp);
             }
             Menus.Sep(it);
