@@ -2,7 +2,7 @@ using System; using System.Collections.Generic; using System.Drawing; using Syst
 static class K { static int fail; static void Check(string n, bool c, string x = "") { Console.WriteLine((c ? "PASS " : "FAIL ") + n + (x != "" ? "  " + x : "")); if (!c) fail++; }
   static Cfg Mk(Dictionary<string, object> def, string theme) { var d = Cfg.DeepCopy(def); d["theme"] = theme; return new Cfg(d, "/tmp/cs/x.json") { Persist = false }; }
   [STAThread] static int Main() {
-    var bcfg = Mk(BatteryView.Defaults(), "Dark");
+    var bcfg = Mk(BatteryView.Defaults(), "Dark"); bcfg["show_system"] = bcfg["show_weather"] = true;
     var suite = new Suite(bcfg, true);
     var bat = new BatteryView(bcfg, null) { Suite = suite }; var sys = new SystemView(Mk(SystemView.Defaults(), "Dark"), null) { Suite = suite }; var wx = new WeatherView(Mk(WeatherView.Defaults(), "Dark")) { Suite = suite };
     suite.Battery = bat; suite.System = sys; suite.Weather = wx;

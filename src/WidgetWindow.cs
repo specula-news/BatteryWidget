@@ -653,7 +653,7 @@ namespace BatteryWidget
         {
             var m = Fresh();
             FillMenu(m, true);
-            m.Show(Cursor.Position);
+            Menus.Open(m, new Rectangle(Cursor.Position, Size.Empty), 0);
         }
 
         string MoonTip()
@@ -692,12 +692,7 @@ namespace BatteryWidget
             var m = Fresh();
             FillScreenMenu(m.Items);
             var box = MoonRect ?? new RectangleF(0, 0, Width, Height);
-            var top = PointToScreen(new Point((int)box.Left, (int)box.Top));
-            var bottom = PointToScreen(new Point((int)box.Left, (int)box.Bottom));
-            var pref = m.GetPreferredSize(Size.Empty);
-            var scr = Screen.FromPoint(top).Bounds;
-            var pt = bottom.Y + pref.Height + 4 > scr.Bottom ? new Point(top.X, top.Y - pref.Height - 4) : new Point(bottom.X, bottom.Y + 4);
-            m.Show(pt);
+            Menus.Open(m, RectangleToScreen(Rectangle.Round(box)), 4);
         }
 
         // ---- painting helpers both widgets use ----------------------------------------------------------
@@ -892,6 +887,50 @@ namespace BatteryWidget
             m.Font = new Font(Fonts.Ui, 9.5f);
             m.Padding = new Padding(4);
         }
+        // ---- where they open: always on the screen they were asked for on ----------------------------------------
+        // Windows Forms keeps a menu on the screen that has most of it. Near an edge with another screen next to it, that is the other screen.
+
+        /// <summary>A menu of this size at something on the screen: under it and to the right, on the other side where there is no room, and never outside the area.</summary>
+        public static Point Place(Rectangle area, Rectangle at, Size size, int gap)
+        {
+            int x = at.Left + size.Width <= area.Right ? at.Left : at.Right - size.Width;
+            int y = at.Bottom + gap + size.Height <= area.Bottom ? at.Bottom + gap : at.Top - gap - size.Height;
+            return Inside(area, new Rectangle(new Point(x, y), size));
+        }
+        static Point Inside(Rectangle area, Rectangle r) =>
+            new Point(Math.Max(area.Left, Math.Min(r.X, area.Right - r.Width)), Math.Max(area.Top, Math.Min(r.Y, area.Bottom - r.Height)));
+
+        public static void Open(ContextMenuStrip m, Rectangle at, int gap)
+        {
+            var area = Screen.FromPoint(new Point(at.Left + at.Width / 2, at.Top + at.Height / 2)).WorkingArea;
+            m.Show(Place(area, at, m.GetPreferredSize(Size.Empty), gap));
+            Put(m, Place(area, at, m.Size, gap), 2);                 // its real size is only certain once it is there
+        }
+        static void Put(ToolStripDropDown m, Point p, int about) { if (Math.Abs(m.Left - p.X) > about || Math.Abs(m.Top - p.Y) > about) m.Location = p; }
+
+        /// <summary>The side a submenu opens on: the same as the menu it comes from (first of all right), the other one when there is no room for it.</summary>
+        public static bool ToLeft(Rectangle area, Rectangle menu, int width, bool menuWentLeft)
+        {
+            int left = menu.Left - area.Left, right = area.Right - menu.Right;
+            if (menuWentLeft ? width <= left : width <= right) return menuWentLeft;
+            if (menuWentLeft ? width <= right : width <= left) return !menuWentLeft;
+            return left > right;
+        }
+        static Rectangle Area(ToolStripMenuItem it) { var r = it.Owner.Bounds; return Screen.FromPoint(new Point(r.Left + r.Width / 2, r.Top + Math.Min(r.Height / 2, 20))).WorkingArea; }
+        static void Side(ToolStripMenuItem it)
+        {
+            if (!(it.Owner is ToolStripDropDown menu)) return;
+            bool was = menu.OwnerItem is ToolStripDropDownItem p && p.DropDownDirection == ToolStripDropDownDirection.Left;
+            it.DropDownDirection = ToLeft(Area(it), menu.Bounds, it.DropDown.GetPreferredSize(Size.Empty).Width, was) ? ToolStripDropDownDirection.Left : ToolStripDropDownDirection.Right;
+        }
+        static void StayHere(ToolStripMenuItem it)                  // Windows Forms puts it there itself, but for a side without room, or another screen above or below
+        {
+            if (!(it.Owner is ToolStripDropDown menu)) return;
+            var row = menu.RectangleToScreen(it.Bounds); var size = it.DropDown.Size; var area = Area(it);
+            var p = Inside(area, new Rectangle(new Point(it.DropDownDirection == ToolStripDropDownDirection.Left ? row.Left - size.Width : row.Right, row.Top), size));
+            Put(it.DropDown, p, area.Contains(it.DropDown.Bounds) ? 12 : 0);
+        }
+
         public static ToolStripMenuItem Item(ToolStripItemCollection parent, string text, Action fn, bool? check = null, bool enabled = true, Image image = null)
         {
             var it = new ToolStripMenuItem(text) { Enabled = enabled, Image = image };
@@ -904,6 +943,8 @@ namespace BatteryWidget
         {
             var it = new ToolStripMenuItem(text);
             Style(it.DropDown, t);
+            it.DropDownOpening += (s, e) => Side(it);
+            it.DropDownOpened += (s, e) => StayHere(it);
             parent.Add(it);
             return it;
         }

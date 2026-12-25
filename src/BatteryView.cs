@@ -80,7 +80,7 @@ namespace BatteryWidget
             { "kind_colors", new Dictionary<string, object>() }, { "icon_variants", new Dictionary<string, object>() },
             { "providers", new Dictionary<string, object>() }, { "hidden", new List<object>() }, { "order", new List<object>() },
             { "known", new Dictionary<string, object>() }, { "overrides", new Dictionary<string, object>() }, { "extra_ids", new Dictionary<string, object>() },
-            { "apps", new Dictionary<string, object>() }, { "vendor_apps", new Dictionary<string, object>() }, { "show_battery", true }, { "show_system", true }, { "show_weather", true }, { "run_as_admin", false }, { "update_check", true }, { "update_repo", "" }, { "update_skip", "" } };
+            { "apps", new Dictionary<string, object>() }, { "vendor_apps", new Dictionary<string, object>() }, { "show_battery", true }, { "show_system", false }, { "show_weather", false }, { "run_as_admin", false }, { "update_check", true }, { "update_repo", "" }, { "update_skip", "" } };
 
         public readonly Poller Poller;
         public List<Reading> Items = new List<Reading>();

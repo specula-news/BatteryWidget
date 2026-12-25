@@ -16,11 +16,11 @@ earlier (Python) version.
   SteelSeries Arctis 1/7/9/Pro Wireless and Arctis Nova 5/7/7+/Pro Wireless, Corsair Void/Virtuoso/HS headsets,
   Keychron mice, MCHOSE mice, any device using the standard HID battery report, and Bluetooth devices Windows knows the level of.
   G HUB and HeadsetControl are used if they happen to be there, but are never needed.
-- **System monitor** – CPU/GPU temperature, clock, load and power, fans, memory, drives and network (built-in
+- **System monitor** (off until you turn it on: right-click → *Widgets*) – CPU/GPU temperature, clock, load and power, fans, memory, drives and network (built-in
   LibreHardwareMonitor 0.9.6, MPL-2.0). CPU and motherboard sensors need administrator rights (right-click →
   *Run as administrator*) and the free PawnIO driver once (*Choose what to show…* → *Install PawnIO…*).
 
-- **Weather** – now, today and tomorrow; click the icon or the temperature for the next 24 hours and 7 days.
+- **Weather** (off until you turn it on) – now, today and tomorrow; click the icon or the temperature for the next 24 hours and 7 days.
   Location: automatic (Windows' location service, else the IP address) or right-click → *Location → Set location…*.
   °C/°F, wind in m/s, km/h or mph. Forecast from Open-Meteo (free, no account).
 - **Screen-off timer** – the screen button; a pop-up confirms the new time.

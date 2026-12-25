@@ -348,10 +348,10 @@ namespace BatteryWidget
             for (int i = 0; i < 6; i++) root.RowStyles.Add(new RowStyle(i == 4 ? SizeType.Percent : SizeType.AutoSize, 100));
             root.Controls.Add(Lbl("Your privacy", false, 13, true));
             root.Controls.Add(Lbl("Battery Widget has no accounts, ads or tracking, and keeps its settings on this PC. Two features use the internet – choose what you want:", true));
-            var wx = new CheckBox { Text = "Weather – sends the chosen place to Open-Meteo; automatic location uses your IP address (ipwho.is)", Checked = s.Cfg.Bool("show_weather", true), AutoSize = true, ForeColor = ForeColor, MaximumSize = new Size(470, 0), Margin = new Padding(0, 10, 0, 4) };
+            var wx = new CheckBox { Text = "Weather – sends the chosen place to Open-Meteo; automatic location uses your IP address (ipwho.is)", Checked = s.Cfg.Bool("show_weather"), AutoSize = true, ForeColor = ForeColor, MaximumSize = new Size(470, 0), Margin = new Padding(0, 10, 0, 4) };
             var up = new CheckBox { Text = "Look for updates at start – asks GitHub for the newest version", Checked = s.Cfg.Bool("update_check", true), AutoSize = true, ForeColor = ForeColor, MaximumSize = new Size(470, 0) };
             root.Controls.Add(wx); root.Controls.Add(up);
-            root.Controls.Add(Lbl("You can change this later in the menus. Full details: Code signing policy on the project's GitHub page.", true));
+            root.Controls.Add(Lbl("You start with the battery widget alone. System monitor, weather and the rest: right-click it → Widgets, any time. Full details: Code signing policy on the project's GitHub page.", true));
             var ok = Btn("Continue", true);
             var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft }; bar.Controls.Add(ok);
             root.Controls.Add(bar); Controls.Add(root);

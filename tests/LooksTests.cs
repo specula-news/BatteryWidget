@@ -49,7 +49,7 @@ static class L {
     WinUtil.SimTaskbar = new TaskbarInfo { Edge = "bottom", Rect = new Rectangle(0, 1032, 1920, 48) };
     for (int k = 0; k < 400; k++) {
       Func<object> off = () => rnd.Next(2) == 0 ? (object)null : (double)(300 + rnd.Next(900));
-      var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_offset", off(), "tb_look", BatteryView.Looks[k % 9][0]);
+      var cfg = Mk(BatteryView.Defaults(), "mode", "taskbar", "tb_offset", off(), "tb_look", BatteryView.Looks[k % 9][0], "show_system", true, "show_weather", true);
       var suite = new Suite(cfg, true) { Battery = new BatteryView(cfg, null) { SimLight = false }, Weather = rnd.Next(2) == 0 ? null : new WeatherView(Mk(WeatherView.Defaults(), "mode", "taskbar", "tb_offset", off())) { SimLight = false }, Bin = new BinView(Mk(BinView.Defaults())) { SimLight = false } };
       foreach (var x in suite.Widgets) x.Suite = suite;
       suite.Battery.OnReadings(Demo.Readings()); suite.Weather?.Arrived(Demo.WeatherJson(), new Place { Name = "Stockholm" }, null); suite.Bin.Show(Demo.Bin);

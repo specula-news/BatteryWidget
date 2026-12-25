@@ -13,6 +13,9 @@ namespace BatteryWidget
         public Dictionary<string, object> D;
         readonly string _path;
         public Cfg(Dictionary<string, object> d, string path) { D = d; _path = path; }
+        HashSet<string> _had;                    // the settings its own file had; null when there was no file yet
+        /// <summary>For something that is off in a new installation since this version: whoever used it before keeps it on, also when it was never written down.</summary>
+        public void WasOn(params string[] keys) { if (_had != null) foreach (var k in keys) if (!_had.Contains(k)) D[k] = true; }
 
         static readonly JavaScriptSerializer Js = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
 
@@ -41,13 +44,14 @@ namespace BatteryWidget
         public static Cfg Load(string fileName, Dictionary<string, object> defaults, params string[] importFrom)
         {
             string path = Path.Combine(DataDir, fileName);
-            var d = DeepCopy(defaults);
+            var d = DeepCopy(defaults); HashSet<string> had = null;
             string src = File.Exists(path) ? path : new[] { Path.Combine(RoamingDir, fileName) }.Concat(importFrom).FirstOrDefault(File.Exists);   // Program Files: writable only as administrator
             if (src != null)
             {
                 try
                 {
                     var saved = Js.DeserializeObject(File.ReadAllText(src)) as Dictionary<string, object>;
+                    if (saved != null && Path.GetFileName(src) == fileName) had = new HashSet<string>(saved.Keys);
                     if (saved != null)
                         foreach (var kv in saved)
                         {
@@ -59,7 +63,7 @@ namespace BatteryWidget
                 }
                 catch { }
             }
-            return new Cfg(d, path);
+            return new Cfg(d, path) { _had = had };
         }
 
         // JSON arrays come back as object[] – turn them into List<object> so they can grow

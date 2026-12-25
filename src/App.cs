@@ -36,7 +36,8 @@ namespace BatteryWidget
             if (pi >= 0) return Preview.Run(args.Length > pi + 1 ? args[pi + 1] : ".");
 
             var cfg = Cfg.Load("BatteryWidget.json", BatteryView.Defaults(), Path.Combine(Cfg.RoamingDir, "config.json"));
-            if (demo) cfg.Persist = false;
+            cfg.WasOn("show_system", "show_weather");
+            if (demo) { cfg.Persist = false; cfg["show_system"] = cfg["show_weather"] = true; }
             if (Native.OnWindows && !demo && cfg.Bool("run_as_admin") && !Native.IsAdmin && !restarted)
                 if (WinUtil.RelaunchAsAdmin("--restarted")) return 0;           // Windows asks once, then this copy steps aside
 
