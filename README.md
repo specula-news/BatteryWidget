@@ -29,8 +29,10 @@ earlier (Python) version.
 - **Recycle bin** – shows whether it is full. Click to open it, right-click for *Empty* and *Open*, drop files on it to throw them away.
   Its icon goes with the ones in the battery widget. Six icons, *Lock position* and the other settings: right-click → *Menu*.
 - **Streaming** – a button that opens your own streaming page (hosted on Li'Server) to share the screen with friends. It is red
-  while you stream. When somebody writes there, the message pops up in the corner and you can answer. Set-up: the page's address
-  and your name; after that a click goes live. *Lock position* and the look: right-click → *Menu*. Off: right-click → *Hide this button*.
+  while you stream. When somebody writes there, the message pops up in the corner and you can answer. Set-up: the page's address,
+  your name and the browser; after that a click goes live. Downloaded from a Li'Server (its */releases/batterywidget/* page, or *Settings* on
+  the streaming page), the button is there from the start and the address is filled in: Windows notes where a file came from, and the widget
+  reads that note once. It also takes the address of a streaming page that you have just copied. *Lock position* and the look: right-click → *Menu*. Off: right-click → *Hide this button*.
   *Stream to YouTube* in its menu opens the studio of that page, for its owner: chosen windows, each with its own sound, to your own
   channel. With *Follow my windows* there, the widget tells the studio which of the chosen windows is in front, and nothing else.
   When you press the button it asks which browser to use, if you have more than one; *Always use the one I pick*, or right-click →

@@ -94,6 +94,7 @@ namespace BatteryWidget
             Ui.CreateControl(); var uiHandle = Ui.Handle;
             if (!_demo && Cfg.NumOrNull("privacy_seen") == null)            // first start: what goes online, and the choice
                 using (var f = new PrivacyForm(this, Themes.Resolve(Cfg.Str("theme", "Dark") == "Auto" ? "Dark" : Cfg.Str("theme", "Dark"), Cfg.Str("accent", ""), false, true))) f.ShowDialog();
+            if (!_demo && Cfg["from"] == null) { Cfg["from"] = Origin.Here() ?? ""; Cfg.Save(); }      // once, at the very first start: an update doesn't come from there
             Tray = new NotifyIcon { Icon = Program.AppIcon, Text = "Battery Widget", Visible = true, ContextMenuStrip = new ContextMenuStrip() };
             Tray.ContextMenuStrip.Opening += (s, e) => { e.Cancel = false; FillTray(Tray.ContextMenuStrip); };
             Tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) ToggleVisible(); };
@@ -142,8 +143,8 @@ namespace BatteryWidget
         public void StopBin() { var w = Bin; Bin = null; if (w == null) return; w.Shutdown(); w.Close(); w.Dispose(); }
         public void SetBin(bool on) { Cfg["show_bin"] = on; Cfg.Save(); if (on) StartBin(); else StopBin(); }
 
-        /// <summary>The streaming button, too.</summary>
-        public bool StreamOn => Cfg["show_stream"] is bool b ? b : Cfg.Str("mode") == "taskbar";
+        /// <summary>The streaming button, too, and for those who got this program from a streaming page.</summary>
+        public bool StreamOn => Cfg["show_stream"] is bool b ? b : Cfg.Str("mode") == "taskbar" || Cfg.Str("from", "") != "";
         public void StartStream()
         {
             if (Stream != null) return;

@@ -14,6 +14,34 @@ using System.Threading;
 
 namespace BatteryWidget
 {
+    /// <summary>Whose streaming page a new user means. There is no address in this program: Windows writes down where a file was downloaded from, and
+    /// when that was a Li'Server's own download page, its streaming page is the one. Else an address of one that was just copied.</summary>
+    public static class Origin
+    {
+        public static string Here()
+        {
+            if (!Native.OnWindows) return null;
+            try
+            {
+                IntPtr h = Native.CreateFile(WinUtil.ExePath + ":Zone.Identifier", Native.GENERIC_READ, Native.FILE_SHARE_RW, IntPtr.Zero, Native.OPEN_EXISTING, 0, IntPtr.Zero); if (h == new IntPtr(-1)) return null;
+                using (var f = new System.IO.FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(h, true), System.IO.FileAccess.Read)) { var b = new byte[4096]; int n = f.Read(b, 0, b.Length); return From(Encoding.UTF8.GetString(b, 0, n)); }
+            }
+            catch { return null; }
+        }
+        /// <summary>note: what Windows wrote (HostUrl = the file, ReferrerUrl = the page with the link).</summary>
+        public static string From(string note)
+        {
+            Func<string, Uri> line = k => { var m = Regex.Match(note ?? "", "^" + k + @"=(\S+)\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase); Uri u; return m.Success && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out u) ? u : null; };
+            var file = line("HostUrl"); if (file != null && file.AbsolutePath.StartsWith("/releases/batterywidget/", StringComparison.OrdinalIgnoreCase))
+            {
+                var page = Regex.Match(Uri.UnescapeDataString(file.Query), @"[?&]page=(/[\w-]{1,60}/)(?:&|$)"); return StreamLink.Parse(file.GetLeftPart(UriPartial.Authority) + (page.Success ? page.Groups[1].Value : "/streaming/"))?.Base;
+            }
+            return Copied(line("ReferrerUrl")?.AbsoluteUri);
+        }
+        /// <summary>The text is the address of a streaming page and nothing else, or null.</summary>
+        public static string Copied(string text) => Regex.IsMatch((text ?? "").Trim(), @"^https://[^/\s@]+/streaming(/|/index\.html)?([?#]\S*)?$", RegexOptions.IgnoreCase) ? StreamLink.Parse(text)?.Base : null;
+    }
+
     /// <summary>The address of a streaming page. Everybody who has the page open is in the same room, so the address is all there is to know.</summary>
     public class StreamLink
     {

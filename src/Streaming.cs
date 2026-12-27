@@ -140,7 +140,7 @@ namespace BatteryWidget
         }
 
         // ---- in which browser ----------------------------------------------------------------------
-        const string Usual = "standard";                                   // "browser": "" = ask, this = the one Windows uses, else the Id of one
+        public const string Usual = "standard";                                   // "browser": "" = ask, this = the one Windows uses, else the Id of one
         DateTime _opened = DateTime.MinValue, _asked = DateTime.MinValue; bool _keep;
         /// <summary>Opens it in the browser that was chosen for good, or asks with a small menu at the button. screen: 0 = only watching, 1 = the
         /// screen will be shared, 2 = that and nothing works in Firefox.</summary>
@@ -178,12 +178,21 @@ namespace BatteryWidget
             foreach (var b in all) { var br = b; Menus.Item(m, br.Name, () => use(br.Id), set == br.Id); }
             var std = all.FirstOrDefault(b => b.Standard); Menus.Sep(m); Menus.Item(m, "The one Windows uses" + (std == null ? "" : " (now " + std.Name + ")"), () => use(Usual), set == Usual);
         }
+        /// <summary>The address for somebody new: from where this program was downloaded, or one that was just copied. Null: neither.</summary>
+        public static string Found(string from, string copied = null)
+        {
+            if (!string.IsNullOrEmpty(from) && StreamLink.Parse(from) != null) return from;
+            if (copied == null) try { copied = Clipboard.ContainsText() ? Clipboard.GetText() : ""; } catch { }
+            return Origin.Copied(copied);
+        }
+
         public void SetUp()
         {
-            using (var f = new StreamSetup(MenuTheme, _link?.Base ?? "", PersonName))
+            string found = _link != null ? null : Found(Suite?.Cfg.Str("from", ""));
+            using (var f = new StreamSetup(MenuTheme, _link?.Base ?? found ?? "", PersonName, found != null, _link == null ? null : C.Str("browser", "")))
             {
                 if (f.ShowDialog() != DialogResult.OK) return;
-                C["link"] = f.Link.Base; C["name"] = f.PersonName; if (_link == null || _link.Base != f.Link.Base) Fresh(); Save(); Connect();
+                C["link"] = f.Link.Base; C["name"] = f.PersonName; C["browser"] = f.Browser; if (_link == null || _link.Base != f.Link.Base) Fresh(); Save(); Connect();
                 Toast.Show("stream", "Streaming is ready", "Click the button to go live.", MenuTheme, 4500);
             }
         }
@@ -223,7 +232,7 @@ namespace BatteryWidget
                 Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
                 BrowserMenu(it, t);
                 Menus.Item(it, "Hide the browser's sharing bar", () => { Set("hide_bar", !C.Bool("hide_bar", true)); Bar(); }, C.Bool("hide_bar", true));
-                Menus.Item(it, "Address and name…", SetUp);
+                Menus.Item(it, "Address, name and browser…", SetUp);
             }
             Menus.Sep(it);
             if (common) { MenuSub(it, t); Menus.Item(it, "Hide this button", () => Suite?.SetStream(false)); }
@@ -306,22 +315,36 @@ namespace BatteryWidget
     /// <summary>Where the page is, and what the others call you.</summary>
     public class StreamSetup : ThemedForm
     {
-        public StreamLink Link; public string PersonName;
-        public StreamSetup(Theme t, string link, string name) : base(t)
+        sealed class Way { public string Id, Text; public override string ToString() => Text; }
+        public StreamLink Link; public string PersonName, Browser;
+        /// <summary>filled: the address wasn't written by the user but found, so all that is left is the name. browser: as in the settings; null = never chosen.</summary>
+        public StreamSetup(Theme t, string link, string name, bool filled = false, string browser = null) : base(t)
         {
             Text = "Streaming – Battery Widget"; ClientSize = new Size(560, 285); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
             var root = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(22, 16, 22, 12), BackColor = BgSolid };
             Func<string, TextBox> box = v => new TextBox { Text = v, Width = 510, BorderStyle = BorderStyle.FixedSingle, BackColor = CardSolid, ForeColor = ForeColor, Font = new Font(Fonts.Ui, 10f), Margin = new Padding(3, 3, 3, 8) };
             root.Controls.Add(Lbl("Streaming", false, 16, true));
-            root.Controls.Add(Lbl("The address of your streaming page on Li'Server, like https://example.com/streaming. A click on the button then goes live there under your name, and what the others write pops up in the corner.", true));
+            root.Controls.Add(Lbl(filled ? "The address is filled in already. Check your name and press Save: a click on the button then goes live there under it, and what the others write pops up in the corner."
+                : "The address of your streaming page on Li'Server, like https://example.com/streaming. A click on the button then goes live there under your name, and what the others write pops up in the corner.", true));
             var l1 = Lbl("Address"); l1.Margin = new Padding(3, 12, 3, 0); root.Controls.Add(l1); var url = box(link); root.Controls.Add(url);
-            root.Controls.Add(Lbl("Your name")); var who = box(name); who.Width = 240; who.MaxLength = 30; root.Controls.Add(who);
+            var two = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0) }; root.Controls.Add(two);
+            two.Controls.Add(Lbl("Your name"), 0, 0); var who = box(name); who.Width = 240; who.MaxLength = 30; two.Controls.Add(who, 0, 1);
+            // the browser: Chrome or Edge from the start, those that make a good stream
+            Browser = browser ?? ""; var all = Browsers.All(); ComboBox pick = null; if (all.Count > 1)
+            {
+                var std = all.FirstOrDefault(b => b.Standard); var lb = Lbl("Open it in"); lb.Margin = new Padding(18, 0, 3, 0); two.Controls.Add(lb, 1, 0);
+                pick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = CardSolid, ForeColor = ForeColor, Width = 252, Margin = new Padding(18, 3, 3, 8), Font = new Font(Fonts.Ui, 10f) }; two.Controls.Add(pick, 1, 1);
+                foreach (var b in all) pick.Items.Add(new Way { Id = b.Id, Text = b.Name + (b.Weak ? " – poor quality" : "") });
+                pick.Items.Add(new Way { Id = StreamView.Usual, Text = "The one Windows uses" + (std == null ? "" : " (" + std.Name + ")") }); pick.Items.Add(new Way { Id = "", Text = "Ask each time" });
+                string want = browser ?? all.FirstOrDefault(b => !b.Weak)?.Id ?? StreamView.Usual; pick.SelectedItem = pick.Items.Cast<Way>().FirstOrDefault(w => w.Id == want) ?? pick.Items.Cast<Way>().Last();
+            }
             var bar = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 6, 0, 0), WrapContents = false }; var ok = Btn("Save", true); var no = Btn("Cancel"); var st = Lbl("", true); st.Margin = new Padding(10, 8, 0, 0); st.MaximumSize = new Size(330, 0);
             bar.Controls.AddRange(new Control[] { ok, no, st }); root.Controls.Add(bar); Controls.Add(root); AcceptButton = ok; CancelButton = no; no.DialogResult = DialogResult.Cancel;
+            Shown += (s, e) => { var first = url.Text == "" ? url : who; first.Focus(); first.SelectAll(); };
             ok.Click += (s, e) =>
             {
                 var l = StreamLink.Parse(url.Text); if (l == null) { st.Text = "That isn't the address of a page. It looks like https://example.com/streaming"; return; }
-                PersonName = who.Text.Trim() == "" ? Environment.UserName : who.Text.Trim().Split('@')[0]; ok.Enabled = false; st.Text = "Checking…";
+                PersonName = who.Text.Trim() == "" ? Environment.UserName : who.Text.Trim().Split('@')[0]; if (pick != null) Browser = ((Way)pick.SelectedItem).Id; ok.Enabled = false; st.Text = "Checking…";
                 new Thread(() => { string err = null; try { new StreamRoom(l, "check").Check(); } catch (Exception ex) { err = StreamRoom.Why(ex); } OnUi(() => { ok.Enabled = true; if (err != null) { st.Text = err; return; } Link = l; DialogResult = DialogResult.OK; }); }) { IsBackground = true }.Start();
             };
         }
