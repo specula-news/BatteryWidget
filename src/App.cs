@@ -52,7 +52,7 @@ namespace BatteryWidget
                     try { if (!_single.WaitOne(restarted ? 8000 : 150)) return 0; }       // another copy is running
                     catch (AbandonedMutexException) { }
                 }
-                WinUtil.HealAutostart(AppId);
+                new Thread(() => WinUtil.HealAutostart(AppId)) { IsBackground = true }.Start();      // it starts a program of Windows' and waits for it
             }
             Application.ThreadException += (s, e) => Log(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => Log(e.ExceptionObject as Exception);
@@ -196,7 +196,8 @@ namespace BatteryWidget
             var c = Cfg.Load("SystemMonitor.json", SystemView.Defaults(),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SystemWidget", "config.json"));
             if (c.NumOrNull("card_v") == null) { c["card_v"] = 1; c["style"] = "card"; }
-            if (c.NumOrNull("tb_v") == null) { c["tb_v"] = 1; c["tb_style"] = "icons"; c["tb_rows"] = 2; c["tb_max"] = 6; }   // the compact taskbar look
+            if (c.NumOrNull("tb_v") == null) { c["tb_v"] = 1; c["tb_style"] = "icons"; c["tb_rows"] = 2; c["tb_max"] = 0; }   // the compact taskbar look
+            if (c.Num("tb_v", 1) < 2) { if (c.Int("tb_max", 0) == 6) c["tb_max"] = 0; c["tb_v"] = 2; }      // before 4.1.18 the taskbar showed the first six of them and said nothing
             return c;
         }
 
@@ -258,7 +259,7 @@ namespace BatteryWidget
         public void ToggleAutostart(bool? force = null)
         {
             bool on = force ?? !WinUtil.AutostartOn(Program.AppId);
-            try { WinUtil.SetAutostart(Program.AppId, on); } catch (Exception ex) { Notify("Could not change autostart: " + ex.Message, true); }
+            new Thread(() => { try { WinUtil.SetAutostart(Program.AppId, on); } catch (Exception ex) { OnUi(() => Notify("Could not change autostart: " + ex.Message, true)); } }) { IsBackground = true }.Start();
         }
 
         // ---- menus -------------------------------------------------------------------------------------

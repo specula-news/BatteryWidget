@@ -19,6 +19,8 @@ earlier (Python) version.
 - **System monitor** (off until you turn it on: right-click → *Widgets*) – CPU/GPU temperature, clock, load and power, fans, memory, drives and network (built-in
   LibreHardwareMonitor 0.9.6, MPL-2.0). CPU and motherboard sensors need administrator rights (right-click →
   *Run as administrator*) and the free PawnIO driver once (*Choose what to show…* → *Install PawnIO…*).
+  Only the hardware behind the values you chose is read, and drives at most twice a minute, so a sleeping drive isn't woken for nothing.
+  On the taskbar everything you chose is shown; fewer: right-click → *Look → Show on the taskbar*.
 
 - **Weather** (off until you turn it on) – now, today and tomorrow; click the icon or the temperature for the next 24 hours and 7 days.
   Location: automatic (Windows' location service, else the IP address) or right-click → *Location → Set location…*.

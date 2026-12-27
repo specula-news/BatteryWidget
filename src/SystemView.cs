@@ -27,7 +27,7 @@ namespace BatteryWidget
                 try { Updated?.Invoke(Hub.ReadAll()); } catch { }
                 _wake.WaitOne(Math.Max(250, _c.Int("interval_ms", 1000)));
             }
-        }) { IsBackground = true, Name = "sensor-sampler" }.Start();
+        }) { IsBackground = true, Name = "sensor-sampler", Priority = ThreadPriority.BelowNormal }.Start();      // what you do goes first
         public void RefreshNow() => _wake.Set();
         public void Stop() { _stop = true; _wake.Set(); }
     }
@@ -186,7 +186,7 @@ namespace BatteryWidget
         public static Dictionary<string, object> Defaults() => new Dictionary<string, object> {
             { "theme", "Twilight" }, { "accent", null }, { "mode", "desktop" }, { "style", "card" }, { "columns", 0 }, { "show_labels", true },
             { "scale", 1.0 }, { "opacity", 1.0 }, { "stacking", "bottom" }, { "background", true }, { "tb_background", false }, { "tb_offset", null },
-            { "tb_embed", true }, { "tb_hide_fullscreen", true }, { "tb_rows", 2 }, { "tb_style", "icons" }, { "tb_max", 6 }, { "locked", false }, { "pos", null }, { "interval_ms", 1000 },
+            { "tb_embed", true }, { "tb_hide_fullscreen", true }, { "tb_rows", 2 }, { "tb_style", "icons" }, { "tb_max", 0 }, { "locked", false }, { "pos", null }, { "interval_ms", 1000 },
             { "ring_mode", "level" }, { "ring_color", "#FF8A3D" }, { "items", new List<object>() }, { "first_run", true }, { "card_v", 1 }, { "show_moon", false } };
 
         public readonly Sampler Sampler;
@@ -208,7 +208,16 @@ namespace BatteryWidget
         {
             Sampler = sampler;
             Text = "System monitor";
-            if (sampler != null) sampler.Updated += ms => { if (IsHandleCreated) BeginInvoke((Action)(() => OnMetrics(ms))); };
+            if (sampler != null) { Tell(); sampler.Updated += ms => { _newest = ms; if (IsHandleCreated && Interlocked.Exchange(ref _waiting, 1) == 0) BeginInvoke((Action)(() => { _waiting = 0; OnMetrics(_newest); })); }; }      // (never a queue of them)
+        }
+
+        volatile Dictionary<string, Metric> _newest; int _waiting;
+        /// <summary>What has to be read: what is shown, or everything while you choose. The first time: the processor and the graphics card, to have something to suggest.</summary>
+        void Tell()
+        {
+            if (Sampler == null) return; var h = new HashSet<string>(Items.Select(i => Cfg.S(i, "key")).Where(k => k != null));
+            if (h.Count == 0 && C.Bool("first_run", true)) { h.Add("lhm:/gpu/"); h.Add(LhmSource.Every); }
+            Sampler.Hub.Shown = _picker != null && !_picker.IsDisposed && _picker.Visible ? null : h;
         }
 
         protected override int DefaultTopOffset => 140;
@@ -232,7 +241,7 @@ namespace BatteryWidget
                 }
             }
             _updates++;
-            bool ready = ms.ContainsKey("sys:net.down") || _updates >= 3;
+            string sensors = null; Sampler?.Hub.Status.TryGetValue("lhm", out sensors); bool ready = (ms.ContainsKey("sys:net.down") || _updates >= 3) && sensors != "starting";
             if (Items.Count == 0 && C.Bool("first_run", true) && !_suggested && ms.Count > 0 && ready)
             {
                 _suggested = true;
@@ -246,7 +255,7 @@ namespace BatteryWidget
             HintOnce();
         }
 
-        public void Rebuild() { Tiles = BuildTiles(); Relayout(); }
+        public void Rebuild() { Tell(); Tiles = BuildTiles(); Relayout(); }
 
         List<Tile> BuildTiles()
         {
@@ -261,7 +270,7 @@ namespace BatteryWidget
                 if (m == null || !m.Value.HasValue)
                 {
                     outp.Add(new Tile { Key = key, Kind = icon, Label = label, Text = "–", Unit = "", Level = "none", Online = false, Color = Cfg.S(it, "color"), Template = "888",
-                        Tip = label + "\nNo value right now" + (key.StartsWith("sys:") ? "" : " – CPU sensors need administrator rights and PawnIO") });
+                        Tip = label + "\n" + (_updates < 3 ? "Starting the sensors…" : "No value right now" + (key.StartsWith("sys:") ? "" : " – CPU sensors need administrator rights and PawnIO")) });
                     continue;
                 }
                 var tu = Fmt.Value(m);
@@ -283,11 +292,11 @@ namespace BatteryWidget
         /// <summary>A chosen CPU value can't be read: say once what to do about it.</summary>
         void HintOnce()
         {
-            if (_hinted || Suite == null || _updates < 3) return;
+            if (_hinted || Suite == null || _updates < 5) return;
             string st = null;
             if (Sampler == null || !Sampler.Hub.Status.TryGetValue("lhm", out st) || st == null) return;
             bool missing = Tiles.Any(t => !t.Online && t.Key.StartsWith("lhm:"));
-            if (!missing) return;
+            if (!missing || st.Contains("starting")) return;
             _hinted = true;
             if (st.Contains("no admin")) Suite.Notify("CPU temperature needs administrator rights: right-click → Run as administrator (CPU temperatures).", true, "System monitor");
             else if (st.Contains("PawnIO")) Suite.Notify("CPU temperature needs the free PawnIO driver: right-click → Choose what to show… → Install PawnIO.", true, "System monitor");
@@ -378,7 +387,7 @@ namespace BatteryWidget
         {
             float T = Tb.Thickness, sc = (float)C.Num("scale", 1);
             string tbs = C.Str("tb_style", "icons");
-            int max = C.Int("tb_max", 6);
+            int max = C.Int("tb_max", 0);
             if (max > 0 && tiles.Count > max) tiles = tiles.Take(max).ToList();       // the rest stays on the desktop card
             bool labels = C.Bool("show_labels", true), text = tbs != "rings" && tbs != "ringsc";
             if (Tb.Horizontal && tbs == "icons" && tiles[0].Kind != "__scan__")
@@ -854,9 +863,9 @@ namespace BatteryWidget
 
         public void OpenPicker()
         {
-            if (_picker == null || _picker.IsDisposed) _picker = new PickerForm(this);
+            if (_picker == null || _picker.IsDisposed) { _picker = new PickerForm(this); _picker.VisibleChanged += (s, e) => { if (!IsDisposed) Tell(); }; _picker.FormClosed += (s, e) => { _picker = null; if (!IsDisposed) Tell(); }; }
             _picker.OnMetrics(Metrics);
-            _picker.Show(); _picker.Activate();
+            _picker.Show(); _picker.Activate(); Tell(); RefreshNow();
         }
 
         protected override void OnReorder(string key, int index)
@@ -910,7 +919,7 @@ namespace BatteryWidget
                 Menus.Item(li, "Compact rings", () => Set("tb_style", "ringsc"), tbs == "ringsc");
                 Menus.Item(li, "Rings with labels", () => Set("tb_style", "rings"), tbs == "rings");
                 var mx = Menus.Sub(li, "Show on the taskbar", t);
-                foreach (var n0 in new[] { 4, 6, 8, 12, 0 }) { int n = n0; Menus.Item(mx.DropDownItems, n == 0 ? "All values" : $"First {n} values", () => Set("tb_max", n), C.Int("tb_max", 6) == n); }
+                foreach (var n0 in new[] { 0, 4, 6, 8, 12 }) { int n = n0; Menus.Item(mx.DropDownItems, n == 0 ? "Everything you chose" : $"First {n} values", () => Set("tb_max", n), C.Int("tb_max", 0) == n); }
                 Menus.Item(li, "Drag a value to move it · the handle moves the widget", null, null, false);
             }
             else

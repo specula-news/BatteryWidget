@@ -12,7 +12,7 @@ namespace BatteryWidget
     public class PickerForm : ThemedForm
     {
         readonly SystemView W;
-        readonly Label _status;
+        readonly Label _status, _order;
         readonly Button _action;
         readonly TextBox _search;
         readonly TreeView _tree;
@@ -22,7 +22,7 @@ namespace BatteryWidget
         readonly Button _eColor, _eRemove;
         readonly Panel _editor;
         Dictionary<string, Metric> _ms = new Dictionary<string, Metric>();
-        string _treeKeys = "";
+        string _treeKeys = ""; readonly Font _bold = new Font(Fonts.Ui, 9.75f, FontStyle.Bold);
         readonly Dictionary<string, TreeNode> _leaf = new Dictionary<string, TreeNode>();
         bool _busy;
         string _act = "";
@@ -60,7 +60,7 @@ namespace BatteryWidget
             right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.Controls.Add(Lbl("Shown in the widget", false, 11, true));
-            right.Controls.Add(Lbl("Drag to change the order. Pick one to edit it.", true));
+            _order = Lbl("", true); right.Controls.Add(_order);
             _list = new ListBox { Dock = DockStyle.Fill, BackColor = CardSolid, ForeColor = ForeColor, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed,
                 ItemHeight = (int)(26 * WidgetWindow.Dpi), AllowDrop = true };
             _list.DrawItem += DrawListItem;
@@ -125,7 +125,7 @@ namespace BatteryWidget
             if (keys != _treeKeys) { _treeKeys = keys; RebuildTree(); RefreshList(CurrentKey); }
             else
             {
-                foreach (var kv in _leaf) { Metric m; if (ms.TryGetValue(kv.Key, out m)) kv.Value.Text = NodeText(m); }
+                foreach (var kv in _leaf) { Metric m; if (!ms.TryGetValue(kv.Key, out m)) continue; string t = NodeText(m); if (kv.Value.Text != t) kv.Value.Text = t; }      // there can be hundreds
                 _list.Invalidate();
             }
             UpdateStatus();
@@ -139,10 +139,13 @@ namespace BatteryWidget
             var st = W.Sampler?.Hub.Status ?? new Dictionary<string, string>();
             string lhm; st.TryGetValue("lhm", out lhm); lhm = lhm ?? "";
             string act = "", msg;
-            if (lhm == "") msg = "Reading Windows' own values.";
+            string looking; st.TryGetValue("looking", out looking);
+            if (lhm == "" || lhm == "starting") msg = "Starting the sensors… Some PCs need a moment for this.";
+            else if (looking == "yes") msg = "Looking for more sensors: drives, fans, power supply…";
             else if (lhm == "missing") msg = "The sensor library isn't included in this build, so only Windows' own values (load, memory, drives, network) are shown.";
             else if (lhm.Contains("no admin")) { msg = "Running without administrator rights: graphics card values work, but CPU temperature, power and the motherboard's fans need them."; act = "admin"; }
             else if (lhm.Contains("PawnIO")) { msg = "CPU temperatures, power and clocks, and the motherboard's fans and voltages, need the free PawnIO driver – signed and compatible with Windows' memory integrity, also used by LibreHardwareMonitor and Fan Control. Graphics card values work without it."; act = "pawnio"; }
+            else if (lhm.Contains("driver starting")) msg = "PawnIO is installed, but the processor's sensors haven't answered yet. Trying again by itself, for a few minutes at most.";
             else if (lhm.Contains("not responding")) { msg = "PawnIO is installed, but the processor's sensors still don't answer. Restart Windows once (needed right after installing PawnIO). If it still says this, reinstall PawnIO."; act = "pawnio"; }
             else if (lhm.StartsWith("error")) { msg = "The sensor library didn't start: " + lhm; act = "reload"; }
             else if (lhm.StartsWith("on")) { var parts = lhm.Split('·'); msg = "All sensors available – " + (parts.Length > 1 ? parts[1].Trim() : "") + " from this PC, plus Windows' own values."; }
@@ -185,6 +188,7 @@ namespace BatteryWidget
         void RebuildTree()
         {
             _busy = true;
+            var open = new HashSet<string>(_tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Text)); var had = new HashSet<string>(_tree.Nodes.Cast<TreeNode>().Select(n => n.Text)); string top = _tree.TopNode?.Text;      // more is found while you look: what you opened stays open
             _tree.BeginUpdate();
             _tree.Nodes.Clear(); _leaf.Clear();
             var chosen = new HashSet<string>(W.Items.Select(i => Cfg.S(i, "key")));
@@ -194,7 +198,7 @@ namespace BatteryWidget
             {
                 var leaves = g.Where(m => words.All(w => $"{g.Key} {m.Name} {m.Kind} {m.Unit}".ToLowerInvariant().Contains(w))).ToList();
                 if (leaves.Count == 0) continue;
-                var gn = new TreeNode(g.Key) { NodeFont = new Font(Fonts.Ui, 9.75f, FontStyle.Bold), ForeColor = ForeColor };
+                var gn = new TreeNode(g.Key) { NodeFont = _bold, ForeColor = ForeColor };
                 gn.ImageKey = gn.SelectedImageKey = Fmt.Icon(leaves[0]);
                 foreach (var m in leaves)
                 {
@@ -202,9 +206,10 @@ namespace BatteryWidget
                     gn.Nodes.Add(ln); _leaf[m.Key] = ln;
                 }
                 _tree.Nodes.Add(gn);
-                if (words.Length > 0 || leaves.Any(m => chosen.Contains(m.Key)) || groups.Count <= 6 || g.Key.EndsWith("(Windows)")) gn.Expand();
+                if (had.Contains(g.Key) && words.Length == 0 ? open.Contains(g.Key) : words.Length > 0 || leaves.Any(m => chosen.Contains(m.Key)) || groups.Count <= 6 || g.Key.EndsWith("(Windows)")) gn.Expand();
             }
             _tree.EndUpdate();
+            var back = top == null ? null : _tree.Nodes.Cast<TreeNode>().FirstOrDefault(n => n.Text == top); if (back != null) _tree.TopNode = back;
             _busy = false;
         }
 
@@ -225,8 +230,12 @@ namespace BatteryWidget
         string CurrentKey => _list.SelectedIndex >= 0 && _list.SelectedIndex < W.Items.Count ? Cfg.S(W.Items[_list.SelectedIndex], "key") : null;
         Dictionary<string, object> Current => _list.SelectedIndex >= 0 && _list.SelectedIndex < W.Items.Count ? W.Items[_list.SelectedIndex] : null;
 
+        /// <summary>How many of them the taskbar shows, when that was limited under Look.</summary>
+        int Limit { get { int n = W.C.Int("tb_max", 0); return W.TaskbarMode && n > 0 && n < W.Items.Count ? n : int.MaxValue; } }
+
         void RefreshList(string select)
         {
+            _order.Text = Limit < int.MaxValue ? $"The taskbar shows the first {Limit}. More: right-click it → Look." : "Drag to change the order. Pick one to edit it.";
             _busy = true;
             _list.Items.Clear();
             var items = W.Items;
@@ -251,7 +260,7 @@ namespace BatteryWidget
             Draw.SysIcon(e.Graphics, icon, new RectangleF(e.Bounds.X + 6, e.Bounds.Y + 4, e.Bounds.Height - 8, e.Bounds.Height - 8), ic);
             string label = Cfg.S(it, "label") ?? (m != null ? Fmt.Label(m) : key.Split('|').Last());
             TextRenderer.DrawText(e.Graphics, label + "    " + Fmtv(m), Font, new Point(e.Bounds.X + e.Bounds.Height + 4, e.Bounds.Y + 4),
-                sel ? (T.Accent.GetBrightness() > 0.6f ? Color.Black : Color.White) : ForeColor);
+                sel ? (T.Accent.GetBrightness() > 0.6f ? Color.Black : Color.White) : e.Index >= Limit ? Color.FromArgb(255, Menus.Solid(T, T.Sub)) : ForeColor);
         }
 
         void LoadEditor()

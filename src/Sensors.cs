@@ -101,41 +101,93 @@ namespace BatteryWidget
         }
     }
 
+    /// <summary>How often each piece of hardware is asked. Some answer in a millisecond; a drive that sleeps has to wake up first, and everything
+    /// else that wants that drive waits meanwhile. So drives are asked seldom, and whatever is slow gets a rest that is as much longer.</summary>
+    public class Turns
+    {
+        class One { public DateTime Next; public bool Read; }
+        readonly Dictionary<string, One> _all = new Dictionary<string, One>();
+        public bool Due(string id, DateTime now) { One o; return !_all.TryGetValue(id, out o) || now >= o.Next; }
+        /// <summary>part: what it is, live: a value that changes all the time is shown (a drive's speed), ms: how long it took.</summary>
+        public void Done(string id, Part part, bool live, double ms, DateTime now)
+        {
+            One o; if (!_all.TryGetValue(id, out o)) _all[id] = o = new One();
+            double least = part == Part.Storage ? (live ? 5 : 30) : 0, most = part == Part.Storage ? 120 : part == Part.Cpu || part == Part.Gpu ? 4 : 30;
+            double rest = o.Read ? ms * 20 / 1000 : 0;                     // the first time everything is slow; that says nothing
+            o.Read = true; o.Next = now.AddSeconds(rest < 0.5 && least == 0 ? 0 : Math.Min(most, Math.Max(least, rest)));
+        }
+        public void Clear() => _all.Clear();
+    }
+    [Flags] public enum Part { None = 0, Cpu = 1, Gpu = 2, Memory = 4, Board = 8, Battery = 16, Storage = 32, Controllers = 64, Psu = 128, All = 255 }
+
     /// <summary>CPU, GPU, motherboard, memory, drive, PSU and cooler sensors. Only this class touches LHM types.</summary>
     public class LhmSource
     {
         object _computer;              // LibreHardwareMonitor.Hardware.Computer (kept as object so nothing loads early)
         public string State = "not started";
-        bool _tried;
+        bool _tried, _pawnThen; Part _open; readonly Turns _turns = new Turns();
+        /// <summary>Among the values that are shown: ask all the hardware that has been opened, whatever its names are.</summary>
+        public const string Every = "lhm:*";
+        /// <summary>For the tests: an IList of IHardware instead of this PC's.</summary>
+        public Func<object> Sim;
 
         public void Restart()
         {
             try { if (_computer != null) Close(); } catch { }
-            _computer = null; _tried = false;
+            _computer = null; _tried = false; _open = Part.None; _turns.Clear();
         }
 
         void Close() { ((LibreHardwareMonitor.Hardware.Computer)_computer).Close(); }
 
-        void Load()
+        void Load(Part need)
         {
             _tried = true;
             if (!Native.OnWindows) { State = "Windows only"; return; }
             if (!Embedded.HasLhm) { State = "missing"; return; }
             Embedded.Hook();
-            Open();
+            _pawnThen = Pawn.Installed;
+            Open(need);
         }
 
-        void Open()
+        /// <summary>The kinds of hardware that these values come from. Drives, fan controllers and power supplies are left in peace unless one of theirs is shown.</summary>
+        public static Part PartsOf(IEnumerable<string> keys)
         {
-            var c = new LibreHardwareMonitor.Hardware.Computer
+            var p = Part.None;
+            foreach (var k in keys) if (k != null && k.StartsWith("lhm:/", StringComparison.Ordinal))
             {
-                IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true, IsMotherboardEnabled = true,
-                IsControllerEnabled = true, IsStorageEnabled = true, IsPsuEnabled = true, IsBatteryEnabled = true
-            };
+                int end = k.IndexOf('/', 5); string n = (end < 0 ? k.Substring(5) : k.Substring(5, end - 5)).ToLowerInvariant();
+                p |= n.StartsWith("gpu") ? Part.Gpu | Part.Cpu : n.EndsWith("cpu") ? Part.Cpu : n == "ram" || n == "vram" || n == "memory" ? Part.Memory : n == "lpc" || n == "motherboard" ? Part.Board
+                    : n == "nvme" || n == "ssd" || n == "hdd" ? Part.Storage : n == "battery" ? Part.Battery : Part.Controllers | Part.Psu;      // (graphics inside the processor are found through the processor)
+            }
+            return p;
+        }
+
+        void Open(Part need)
+        {
+            LibreHardwareMonitor.Hardware.Storage.StorageDevice.ThrottleInterval = TimeSpan.FromSeconds(4);
+            var c = new LibreHardwareMonitor.Hardware.Computer { IsCpuEnabled = (need & Part.Cpu) != 0, IsGpuEnabled = (need & Part.Gpu) != 0 };
             c.Open();
-            _computer = c;
+            _computer = c; _open = need & (Part.Cpu | Part.Gpu);
             State = "on";
         }
+        /// <summary>One more kind of hardware, the quick ones first. One at a time, so that what is there already goes on being shown.</summary>
+        void More(Part need)
+        {
+            var c = (LibreHardwareMonitor.Hardware.Computer)_computer;
+            foreach (Part p in new[] { Part.Cpu, Part.Gpu, Part.Memory, Part.Board, Part.Battery, Part.Storage, Part.Controllers, Part.Psu })
+            {
+                if ((need & p) == 0 || (_open & p) != 0) continue; _open |= p;
+                try
+                {
+                    if (p == Part.Cpu) c.IsCpuEnabled = true; else if (p == Part.Gpu) c.IsGpuEnabled = true; else if (p == Part.Memory) c.IsMemoryEnabled = true; else if (p == Part.Board) c.IsMotherboardEnabled = true;
+                    else if (p == Part.Battery) c.IsBatteryEnabled = true; else if (p == Part.Storage) c.IsStorageEnabled = true; else if (p == Part.Controllers) c.IsControllerEnabled = true; else c.IsPsuEnabled = true;
+                }
+                catch (Exception ex) { Program.Log(ex); }
+                return;
+            }
+        }
+        /// <summary>Not everything that is needed has been opened yet.</summary>
+        public bool Looking { get; private set; }
 
         static readonly Dictionary<string, string[]> Types = new Dictionary<string, string[]> {
             { "Temperature", new[] { "temp", "°C" } }, { "Load", new[] { "usage", "%" } }, { "Clock", new[] { "clock", "MHz" } },
@@ -179,33 +231,82 @@ namespace BatteryWidget
             return new Metric("lhm:" + ident, name, group, ku[0], val, ku[1], vmin, vmax, "lhm", dev ?? "");
         }
 
-        void Walk(LibreHardwareMonitor.Hardware.IHardware hw, string parent, List<Metric> outp)
+        static Part PartOf(LibreHardwareMonitor.Hardware.IHardware hw)
         {
-            hw.Update();
+            string t = hw.HardwareType.ToString();
+            return t == "Cpu" ? Part.Cpu : t.StartsWith("Gpu") ? Part.Gpu : t == "Memory" ? Part.Memory : t == "Storage" ? Part.Storage : t == "Battery" ? Part.Battery : t == "Psu" ? Part.Psu : t == "Motherboard" || t == "SuperIO" ? Part.Board : Part.Controllers;
+        }
+        static void Update(LibreHardwareMonitor.Hardware.IHardware hw) { hw.Update(); foreach (var sub in hw.SubHardware) Update(sub); }
+        static void Collect(LibreHardwareMonitor.Hardware.IHardware hw, string parent, List<Metric> outp)
+        {
             string group = parent != null ? parent + " › " + hw.Name : hw.Name;
             foreach (var s in hw.Sensors)
                 outp.Add(Convert(group, hw.HardwareType.ToString(), s.SensorType.ToString(), s.Name, s.Identifier.ToString(), s.Value, s.Min, s.Max));
-            foreach (var sub in hw.SubHardware) Walk(sub, hw.Name, outp);
+            foreach (var sub in hw.SubHardware) Collect(sub, hw.Name, outp);
         }
+        static IEnumerable<string> Ids(LibreHardwareMonitor.Hardware.IHardware hw) { yield return "lhm:" + hw.Identifier + "/"; foreach (var sub in hw.SubHardware) foreach (var i in Ids(sub)) yield return i; }
 
-        List<Metric> ReadAll()
+        /// <summary>Only what is shown is asked, and only when it is its turn; the rest keeps the value it had.</summary>
+        List<Metric> ReadAll(HashSet<string> shown)
         {
-            var outp = new List<Metric>();
-            foreach (var hw in ((LibreHardwareMonitor.Hardware.Computer)_computer).Hardware)
-                try { Walk(hw, null, outp); } catch { }
+            var outp = new List<Metric>(); var all = Sim != null ? (IList<LibreHardwareMonitor.Hardware.IHardware>)Sim() : ((LibreHardwareMonitor.Hardware.Computer)_computer).Hardware;
+            foreach (var hw in all)
+                try
+                {
+                    string id = hw.Identifier.ToString(); var ids = Ids(hw).ToList(); var mine = shown == null || shown.Contains(Every) ? null : shown.Where(k => ids.Any(i => k.StartsWith(i, StringComparison.Ordinal))).ToList();
+                    if ((mine == null || mine.Count > 0) && _turns.Due(id, DateTime.UtcNow))
+                    {
+                        var part = PartOf(hw); bool live = mine != null && mine.Any(k => k.Contains("/throughput/") || k.Contains("/load/")); var w = System.Diagnostics.Stopwatch.StartNew();
+                        try { Update(hw); } finally { _turns.Done(id, part, live, w.Elapsed.TotalMilliseconds, DateTime.UtcNow); }
+                    }
+                    Collect(hw, null, outp);
+                }
+                catch { }
             return outp;
         }
 
-        public List<Metric> Read()
+        // ---- a driver that doesn't answer ----
+        // Another program can hold the bus for a moment, and at logon or right after it was installed the driver may not be there yet. A
+        // moment's silence isn't shown, and after a longer one the sensors are opened again, three times. Only then is it said.
+        readonly Dictionary<string, double> _last = new Dictionary<string, double>(); DateTime _goodAt = DateTime.MinValue, _badAt = DateTime.MaxValue, _again; int _tries;
+        static readonly int[] Wait = { 12, 45, 180 };
+        /// <summary>state: what Sanitize made of it. True: open everything again.</summary>
+        public bool Silent(List<Metric> ms, ref string state, DateTime now)
         {
-            if (_computer == null)
+            bool bad = state.Contains("not responding");
+            if (!bad)
             {
-                if (_tried) return new List<Metric>();
-                try { Load(); } catch (Exception ex) { State = "error: " + ex.GetType().Name + ": " + ex.Message; _computer = null; }
-                if (_computer == null) return new List<Metric>();
+                if (!state.Contains("no CPU/board") && ms.Any(m => m.Device == "CPU" && m.Kind == "temp" && m.Value.HasValue)) { _goodAt = now; _badAt = DateTime.MaxValue; _tries = 0; _last.Clear(); foreach (var m in ms) if ((m.Device == "CPU" || m.Device == "Board") && m.Value.HasValue) _last[m.Key] = m.Value.Value; }
+                return false;
             }
-            var outp = ReadAll();
-            State = Sanitize(outp, Native.IsAdmin, Pawn.Installed);
+            if (_badAt == DateTime.MaxValue) { _badAt = now; _again = now.AddSeconds(Wait[Math.Min(_tries, Wait.Length - 1)]); }
+            string ok = state.Substring(0, state.IndexOf("driver", StringComparison.Ordinal)).TrimEnd(' ', '·');
+            if ((now - _goodAt).TotalSeconds < 10) { foreach (var m in ms) { double v; if (!m.Value.HasValue && _last.TryGetValue(m.Key, out v)) m.Value = v; } state = ok; return false; }
+            if (_tries >= Wait.Length) return false;                       // it has been tried: say it
+            state = ok + " · driver starting (no CPU/board sensors)";
+            if (now < _again) return false; _tries++; _badAt = DateTime.MaxValue; return true;
+        }
+
+        /// <summary>shown: the values that are on the widget; null = all there are, for the list to choose from.</summary>
+        public List<Metric> Read(HashSet<string> shown = null)
+        {
+            var need = shown == null ? Part.All : PartsOf(shown);
+            if (Sim == null)
+            {
+                if (_computer == null)
+                {
+                    if (_tried) return new List<Metric>();
+                    if (need == Part.None) { State = "on"; Looking = false; return new List<Metric>(); }      // only Windows' own values are shown: nothing to open
+                    try { Load(need); } catch (Exception ex) { State = "error: " + ex.GetType().Name + ": " + ex.Message; _computer = null; }
+                    if (_computer == null) { Looking = false; return new List<Metric>(); }
+                }
+                else More(need);
+                Looking = (need & ~_open) != 0;
+            }
+            var outp = ReadAll(shown); bool pawn = Pawn.Installed;
+            string st = Sanitize(outp, Native.IsAdmin, pawn);
+            if (Silent(outp, ref st, DateTime.UtcNow) || (pawn && !_pawnThen && Sim == null && st.Contains("no CPU/board"))) { Restart(); _pawnThen = pawn; }      // (installed while this was running)
+            State = st;
             return outp;
         }
     }
@@ -261,9 +362,11 @@ namespace BatteryWidget
         long _rx = -1, _tx = -1;
         DateTime _netAt;
 
-        public WindowsSource()
+        bool _counters;
+        /// <summary>Windows loads every program's counters for this. It can take many seconds on some PCs, so never on the window's thread.</summary>
+        void Counters()
         {
-            if (!Native.OnWindows) return;
+            _counters = true;
             try
             {
                 using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
@@ -282,10 +385,12 @@ namespace BatteryWidget
             catch { _pdh = null; }
         }
 
-        public List<Metric> Read()
+        /// <summary>quick: only what Windows knows at once.</summary>
+        public List<Metric> Read(bool quick = false)
         {
             var o = new List<Metric>();
             if (!Native.OnWindows) return ReadPortable(o);
+            if (!quick && !_counters) Counters();
             const string cpu = "CPU (Windows)", mem = "Memory (Windows)", dsk = "Drives (Windows)", net = "Network (Windows)";
             try { _pdh?.Collect(); } catch { }
             FILETIME fi, fk, fu;
@@ -327,7 +432,14 @@ namespace BatteryWidget
             return o;
         }
 
-        static void Drives(List<Metric> o, string dsk)
+        List<Metric> _drives; DateTime _drivesAt;
+        /// <summary>How full they are changes slowly, and asking can wake a drive that sleeps: every ten seconds.</summary>
+        void Drives(List<Metric> o, string dsk)
+        {
+            if (_drives == null || (DateTime.UtcNow - _drivesAt).TotalSeconds >= 10) { _drives = new List<Metric>(); ReadDrives(_drives, dsk); _drivesAt = DateTime.UtcNow; }
+            o.AddRange(_drives);
+        }
+        static void ReadDrives(List<Metric> o, string dsk)
         {
             foreach (var d in DriveInfo.GetDrives())
             {
@@ -374,22 +486,28 @@ namespace BatteryWidget
 
     public class SensorHub
     {
-        public readonly WindowsSource Windows = new WindowsSource();
+        public WindowsSource Windows;
         public readonly LhmSource Lhm = new LhmSource();
         public Dictionary<string, string> Status = new Dictionary<string, string>();
         public readonly object Lock = new object();
+        /// <summary>The values that the widget shows; null = all there are (while the list to choose from is open).</summary>
+        public volatile HashSet<string> Shown = new HashSet<string>();
+        bool _begun;
 
         public virtual Dictionary<string, Metric> ReadAll()
         {
             lock (Lock)
             {
                 var m = new Dictionary<string, Metric>();
-                var st = new Dictionary<string, string>();
-                try { foreach (var x in Lhm.Read()) m[x.Key] = x; } catch (Exception ex) { Lhm.State = "error: " + ex.Message; }
+                var st = new Dictionary<string, string>(); bool first = !_begun; _begun = true;
+                if (Windows == null) Windows = new WindowsSource();
+                if (first) Lhm.State = "starting";                         // what Windows knows is shown at once; the sensors take their time
+                else try { foreach (var x in Lhm.Read(Shown)) m[x.Key] = x; } catch (Exception ex) { Lhm.State = "error: " + ex.Message; }
                 st["lhm"] = Lhm.State;
+                st["looking"] = !first && Lhm.Looking ? "yes" : "no";
                 st["admin"] = Native.IsAdmin ? "yes" : "no";
                 st["pawnio"] = Pawn.Installed ? "yes" : "no";
-                try { var w = Windows.Read(); foreach (var x in w) m[x.Key] = x; st["windows"] = w.Count + " readings"; }
+                try { var w = Windows.Read(first); foreach (var x in w) m[x.Key] = x; st["windows"] = w.Count + " readings"; }
                 catch (Exception ex) { st["windows"] = "error: " + ex.Message; }
                 Status = st;
                 return m;

@@ -245,9 +245,14 @@ namespace BatteryWidget
 
         public static void TaskDelete(string name) { try { Schtasks($"/Delete /TN \"{name}\" /F"); } catch { } }
 
-        public static bool AutostartOn(string name) => RunKeyGet(name) != null || TaskGet(name) != null;      // the registry first: asking for the task starts a program
+        static bool? _task;                                                // is there a logon task: asking starts a program, and a menu can't wait for that
+        public static bool AutostartOn(string name) => RunKeyGet(name) != null || (_task ?? (_task = TaskGet(name) != null).Value);
 
         public static void SetAutostart(string name, bool on)
+        {
+            try { Autostart(name, on); } finally { _task = null; try { _task = TaskGet(name) != null; } catch { } }
+        }
+        static void Autostart(string name, bool on)
         {
             string cmd = "\"" + ExePath + "\"";
             if (on && Native.IsAdmin) { TaskCreate(name, ExePath, "Starts Battery Widget when you log on."); RunKeySet(name, null); }
@@ -260,7 +265,7 @@ namespace BatteryWidget
         {
             try
             {
-                string task = TaskGet(name), reg = RunKeyGet(name), cmd = "\"" + ExePath + "\"";
+                string task = TaskGet(name), reg = RunKeyGet(name), cmd = "\"" + ExePath + "\""; _task = task != null;
                 if ((task != null && task.IndexOf(ExePath, StringComparison.OrdinalIgnoreCase) < 0) || (reg != null && reg != cmd) || (reg != null && Native.IsAdmin))
                     SetAutostart(name, true);
             }
