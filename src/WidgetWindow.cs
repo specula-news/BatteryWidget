@@ -656,6 +656,13 @@ namespace BatteryWidget
             Menus.Open(m, new Rectangle(Cursor.Position, Size.Empty), 0);
         }
 
+        /// <summary>A menu of its own at this button, also when it is asked for from another menu: that one has to be gone first.</summary>
+        protected void AtButton(Action<ContextMenuStrip> fill)
+        {
+            Action show = () => { if (IsDisposed) return; var m = Fresh(); fill(m); Menus.Open(m, RectangleToScreen(ClientRectangle), 4); };
+            if (IsHandleCreated) BeginInvoke(show); else show();
+        }
+
         string MoonTip()
         {
             var cur = WinUtil.ScreenTimeout();

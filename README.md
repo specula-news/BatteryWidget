@@ -31,7 +31,9 @@ earlier (Python) version.
   and your name; after that a click goes live. *Lock position* and the look: right-click → *Menu*. Off: right-click → *Hide this button*.
   *Stream to YouTube* in its menu opens the studio of that page, for its owner: chosen windows, each with its own sound, to your own
   channel. With *Follow my windows* there, the widget tells the studio which of the chosen windows is in front, and nothing else.
-  Chrome's bar "… is sharing a window" is hidden for that page, as its *Hide* does; off: right-click → *Hide Chrome's sharing bar*.
+  When you press the button it asks which browser to use, if you have more than one; *Always use the one I pick*, or right-click →
+  *Browser*, makes it stay. Chrome and Edge stream best: Firefox can't use the graphics card for it.
+  The browser's bar "… is sharing your screen" is hidden for that page, as its *Hide* does; off: right-click → *Hide the browser's sharing bar*.
 - **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 

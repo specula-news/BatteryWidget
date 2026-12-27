@@ -41,7 +41,7 @@ namespace BatteryWidget
     {
         public static Dictionary<string, object> Defaults()
         {
-            var d = IconDefaults(); d["link"] = ""; d["name"] = ""; d["dev"] = ""; d["popups"] = true; d["hide_bar"] = true; d["seen"] = 0.0; return d;
+            var d = IconDefaults(); d["link"] = ""; d["name"] = ""; d["dev"] = ""; d["popups"] = true; d["hide_bar"] = true; d["browser"] = ""; d["seen"] = 0.0; return d;
         }
 
         public readonly List<ChatMsg> Messages = new List<ChatMsg>();
@@ -128,18 +128,55 @@ namespace BatteryWidget
             if (Live) { Pop(true); return; }                               // streaming already: write to the others
             OpenPage(true);
         }
-        DateTime _opened = DateTime.MinValue;
         public void OpenPage(bool live)
         {
             if (_link == null) { SetUp(); return; }
-            if ((DateTime.UtcNow - _opened).TotalSeconds < 2) return; _opened = DateTime.UtcNow;     // a double-click opens one page
-            try { Process.Start(new ProcessStartInfo(_link.Page(PersonName, Dev, live ? "live" : "watch")) { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); }
+            Ask(live ? "Go live in" : "Open the page in", live ? 1 : 0, () => _link.Page(PersonName, Dev, live ? "live" : "watch"));
         }
         public void OpenStudio()
         {
             if (_link == null) { SetUp(); return; }
-            if ((DateTime.UtcNow - _opened).TotalSeconds < 2) return; _opened = DateTime.UtcNow;
-            try { Process.Start(new ProcessStartInfo(_link.Studio(Dev)) { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); }
+            Ask("Stream to YouTube in", 2, () => _link.Studio(Dev));
+        }
+
+        // ---- in which browser ----------------------------------------------------------------------
+        const string Usual = "standard";                                   // "browser": "" = ask, this = the one Windows uses, else the Id of one
+        DateTime _opened = DateTime.MinValue, _asked = DateTime.MinValue; bool _keep;
+        /// <summary>Opens it in the browser that was chosen for good, or asks with a small menu at the button. screen: 0 = only watching, 1 = the
+        /// screen will be shared, 2 = that and nothing works in Firefox.</summary>
+        void Ask(string title, int screen, Func<string> url)
+        {
+            string set = C.Str("browser", ""); var all = Browsers.All(); var one = all.FirstOrDefault(b => b.Id == set);
+            if (screen == 2 && all.Any(b => !b.Weak)) { if (set == Usual ? all.Any(b => b.Standard && b.Weak) : one != null && one.Weak) { one = null; set = ""; } all.RemoveAll(b => b.Weak); }
+            if (set == Usual || one != null || all.Count < 2) { Launch(url(), one ?? (screen == 2 && all.Count == 1 ? all[0] : null)); return; }
+            if ((DateTime.UtcNow - _asked).TotalMilliseconds < 300) return;      // pressed again while the menu was there: it only goes away
+            AtButton(m =>
+            {
+                Menus.Item(m.Items, title, null, null, false); ToolStripMenuItem keep = null; bool stay = false;
+                foreach (var b in all)
+                {
+                    var br = b; Menus.Item(m.Items, br.Name + (screen == 1 && br.Weak ? " – poor quality" : ""), () => { if (_keep) { _keep = false; C["browser"] = br.Id; Save(); } Launch(url(), br); }, null, true, br.Icon());
+                }
+                Menus.Sep(m.Items); keep = Menus.Item(m.Items, "Always use the one I pick", null, _keep);
+                m.ItemClicked += (s, e) => stay = e.ClickedItem == keep;
+                keep.Click += (s, e) => keep.Checked = _keep = !_keep;
+                m.Closing += (s, e) => { if ((stay || keep.Selected) && e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true; stay = false; };      // a tick doesn't close it
+                m.Closed += (s, e) => _asked = DateTime.UtcNow;
+            });
+        }
+        void Launch(string url, Browser b)
+        {
+            if ((DateTime.UtcNow - _opened).TotalSeconds < 2) return; _opened = DateTime.UtcNow;     // a double-click opens one page
+            if (b != null) try { Process.Start(new ProcessStartInfo(b.Exe, "\"" + url + "\"") { UseShellExecute = true }); return; } catch (Exception ex) { Program.Log(ex); }      // it is gone: the one Windows uses
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); }
+        }
+        void BrowserMenu(ToolStripItemCollection it, Theme t)
+        {
+            var all = Browsers.All(); if (all.Count < 2) return; string set = C.Str("browser", ""); if (set != Usual && all.All(b => b.Id != set)) set = "";
+            Action<string> use = v => { C["browser"] = v; Save(); }; var m = Menus.Sub(it, "Browser", t).DropDownItems;
+            Menus.Item(m, "Ask each time", () => use(""), set == ""); Menus.Sep(m);
+            foreach (var b in all) { var br = b; Menus.Item(m, br.Name, () => use(br.Id), set == br.Id); }
+            var std = all.FirstOrDefault(b => b.Standard); Menus.Sep(m); Menus.Item(m, "The one Windows uses" + (std == null ? "" : " (now " + std.Name + ")"), () => use(Usual), set == Usual);
         }
         public void SetUp()
         {
@@ -184,7 +221,8 @@ namespace BatteryWidget
                 Menus.Item(it, "Copy the address", () => { try { Clipboard.SetText(_link.Base); Toast.Show("stream", "Address copied", "Everybody who opens it can watch and write.", MenuTheme, 4500); } catch { } });
                 Menus.Sep(it);
                 Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
-                Menus.Item(it, "Hide Chrome's sharing bar", () => { Set("hide_bar", !C.Bool("hide_bar", true)); Bar(); }, C.Bool("hide_bar", true));
+                BrowserMenu(it, t);
+                Menus.Item(it, "Hide the browser's sharing bar", () => { Set("hide_bar", !C.Bool("hide_bar", true)); Bar(); }, C.Bool("hide_bar", true));
                 Menus.Item(it, "Address and name…", SetUp);
             }
             Menus.Sep(it);
