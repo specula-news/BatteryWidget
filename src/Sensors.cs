@@ -492,7 +492,13 @@ namespace BatteryWidget
         public readonly object Lock = new object();
         /// <summary>The values that the widget shows; null = all there are (while the list to choose from is open).</summary>
         public volatile HashSet<string> Shown = new HashSet<string>();
-        bool _begun;
+        /// <summary>Values that something else wants too (the in-game overlay), whether the widget shows them or not.</summary>
+        public volatile HashSet<string> Also;
+        bool _begun; Dictionary<string, Metric> _last; DateTime _lastAt;
+
+        /// <summary>What was read just now, or a new reading when that is older.</summary>
+        public Dictionary<string, Metric> Latest(int ms) { lock (Lock) { if (_last != null && (DateTime.UtcNow - _lastAt).TotalMilliseconds < ms) return _last; } return ReadAll(); }
+        HashSet<string> Wanted() { var a = Also; var s = Shown; if (s == null || a == null) return s; s = new HashSet<string>(s); s.UnionWith(a); return s; }
 
         public virtual Dictionary<string, Metric> ReadAll()
         {
@@ -502,14 +508,14 @@ namespace BatteryWidget
                 var st = new Dictionary<string, string>(); bool first = !_begun; _begun = true;
                 if (Windows == null) Windows = new WindowsSource();
                 if (first) Lhm.State = "starting";                         // what Windows knows is shown at once; the sensors take their time
-                else try { foreach (var x in Lhm.Read(Shown)) m[x.Key] = x; } catch (Exception ex) { Lhm.State = "error: " + ex.Message; }
+                else try { foreach (var x in Lhm.Read(Wanted())) m[x.Key] = x; } catch (Exception ex) { Lhm.State = "error: " + ex.Message; }
                 st["lhm"] = Lhm.State;
                 st["looking"] = !first && Lhm.Looking ? "yes" : "no";
                 st["admin"] = Native.IsAdmin ? "yes" : "no";
                 st["pawnio"] = Pawn.Installed ? "yes" : "no";
                 try { var w = Windows.Read(first); foreach (var x in w) m[x.Key] = x; st["windows"] = w.Count + " readings"; }
                 catch (Exception ex) { st["windows"] = "error: " + ex.Message; }
-                Status = st;
+                Status = st; _last = m; _lastAt = DateTime.UtcNow;
                 return m;
             }
         }

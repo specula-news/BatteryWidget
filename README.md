@@ -38,6 +38,14 @@ earlier (Python) version.
   When you press the button it asks which browser to use, if you have more than one; *Always use the one I pick*, or right-click →
   *Browser*, makes it stay. Chrome and Edge stream best: Firefox can't use the graphics card for it.
   The browser's bar "… is sharing your screen" is hidden for that page, as its *Hide* does; off: right-click → *Hide the browser's sharing bar*.
+- **In-game overlay** (off until you turn it on: right-click → *In-game overlay → Show it in games*) – temperature, load, clock and watts of the processor
+  and the graphics card, memory and frames per second in a corner of the screen, only while a game is in front. Six designs, each with the
+  same settings: lines, values, place, size, colors, plate, and your own names for the lines. It is a window of its own on top of the game:
+  nothing goes into the game, and clicks go through it. Frames per second (counted by Windows' event tracing) and the processor's temperature
+  need administrator rights. Games that use the old exclusive full screen can hide it: choose *borderless* there.
+- **Overclock** (right-click → *Overclock…*, NVIDIA cards) – core and memory clock, power limit, temperature limit and fan, with presets.
+  New settings go back by themselves after 20 seconds unless you press *Keep*; after a crash nothing is set at the start; nothing is stored in
+  the card. Needs administrator rights. Voltage isn't touched. Close other overclocking programs first.
 - **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 

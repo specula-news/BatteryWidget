@@ -59,6 +59,7 @@ namespace BatteryWidget
             Updater.CleanUp();                                         // the previous exe after an update
             var suite = new Suite(cfg, demo);
             suite.Start();
+            if (args.Contains("--overclock")) WidgetWindow.Later(1200, suite.OpenOverclock);
             if (args.Contains("--updated")) WidgetWindow.Later(1500, () => Toast.Show("up", "Updated to " + Version, "Battery Widget is up to date.", suite.Battery.MenuTheme, 4500));
             Application.Run();
             suite.QuitAll();
@@ -82,6 +83,10 @@ namespace BatteryWidget
         public BinView Bin;
         public StreamView Stream;
         public NotifyIcon Tray;
+        public Overlay Overlay;
+        public Overclock Overclock;
+        /// <summary>One for everything that shows values: the sensors are asked once.</summary>
+        SensorHub _hub; SensorHub Hub => _hub ?? (_hub = _demo ? new Demo.Hub() : new SensorHub());
         readonly bool _demo;
         /// <summary>Runs work from other threads on the UI thread – always exists, even when a widget is switched off.</summary>
         public readonly Control Ui = new Control();
@@ -111,7 +116,36 @@ namespace BatteryWidget
             if (Cfg.Bool("show_weather", true)) WidgetWindow.Later(120, StartWeather);
             if (BinOn) WidgetWindow.Later(200, StartBin);                   // these two last: they take the first free spot in the taskbar
             if (StreamOn) WidgetWindow.Later(280, StartStream);
+            var oc = Cfg.Load("Overlay.json", global::BatteryWidget.Overlay.Defaults()); var cc = Cfg.Load("Overclock.json", global::BatteryWidget.Overclock.Defaults()); if (_demo) oc.Persist = cc.Persist = false;
+            Overlay = new Overlay(this, oc, Hub); Overclock = new Overclock(cc, _demo ? (Func<ICard>)(() => new DemoCard()) : null);
+            if (!_demo) { WidgetWindow.Later(3000, () => Overlay?.Start()); BeginOverclock(); }
             if (!_demo && Cfg.Bool("update_check", true)) WidgetWindow.Later(12000, () => CheckUpdates(false));   // quietly, in the background
+        }
+
+        // ---- the graphics card ------------------------------------------------------------------------------
+        OverclockForm _oc; System.Threading.Timer _look; DateTime _woke;
+        public void OpenOverclock()
+        {
+            if (_oc != null && !_oc.IsDisposed) { _oc.Activate(); return; }
+            BeginOverclock(true);
+            _oc = new OverclockForm(this, Overclock, Battery.MenuTheme, _demo ? (bool?)true : null); _oc.Show();
+        }
+        void BeginOverclock(bool now = false)
+        {
+            if (now && _look != null) { Begun(); return; }
+            if (!Native.OnWindows || _demo || (!now && Overclock.C["ready"] == null)) return;      // never opened here: the driver is left in peace
+            Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => Overclock.Leave(false);
+            Microsoft.Win32.SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) _woke = DateTime.UtcNow; };
+            if (now) Begun(); _look = new System.Threading.Timer(x => { if (!Begun()) try { Say(Overclock.Look((DateTime.UtcNow - _woke).TotalSeconds < 90)); } catch (Exception ex) { Program.Log(ex); } }, null, 8000, 30000);
+        }
+        int _begun;
+        void Say(string m) { if (m != null) OnUi(() => Notify(m, true, "Overclock")); }
+        /// <summary>Once, before anything else is done with the card. false: that was before.</summary>
+        bool Begun()
+        {
+            if (Interlocked.Exchange(ref _begun, 1) == 1) return false;
+            try { bool set; Say(Overclock.Begin(out set)); } catch (Exception ex) { Program.Log(ex); }
+            return true;
         }
 
         public void StartWeather()
@@ -207,7 +241,7 @@ namespace BatteryWidget
             if (System != null) return;
             var scfg = LoadSystemCfg();
             if (_demo) scfg.Persist = false;
-            var sampler = new Sampler(scfg, _demo ? new Demo.Hub() : new SensorHub());
+            var sampler = new Sampler(scfg, Hub);
             System = new SystemView(scfg, sampler) { Suite = this };
             System.Start();
             sampler.Start();
@@ -219,7 +253,7 @@ namespace BatteryWidget
             if (w == null) return;
             w.Shutdown();
             var hub = w.Sampler?.Hub;
-            if (hub != null) new Thread(() => { lock (hub.Lock) hub.Lhm.Restart(); }) { IsBackground = true }.Start();
+            if (hub != null) { hub.Shown = new HashSet<string>(); if (hub.Also == null) new Thread(() => { lock (hub.Lock) hub.Lhm.Restart(); }) { IsBackground = true }.Start(); }
             w.Close(); w.Dispose();
         }
 
@@ -241,14 +275,14 @@ namespace BatteryWidget
         }
 
         // ---- administrator rights (CPU temperatures) and autostart ---------------------------------------
-        public void EnableAdmin()
+        public void EnableAdmin(string more = "")
         {
             Cfg["run_as_admin"] = true; Cfg.Save();
-            if (!Native.IsAdmin) RelaunchAdmin();
+            if (!Native.IsAdmin) RelaunchAdmin(more);
         }
         public static void EnableAdmin(Suite s) => s?.EnableAdmin();
 
-        void RelaunchAdmin() { SaveAll(); if (WinUtil.RelaunchAsAdmin("--restarted")) QuitAll(); }
+        void RelaunchAdmin(string more = "") { SaveAll(); if (WinUtil.RelaunchAsAdmin("--restarted" + more)) QuitAll(); }
 
         void ToggleAdmin()
         {
@@ -273,6 +307,12 @@ namespace BatteryWidget
             Menus.Item(it, "Streaming", () => SetStream(!StreamOn), StreamOn);
         }
 
+        void GameItems(ToolStripItemCollection it, Theme t)
+        {
+            Overlay?.Menu(it, t);
+            if (Overclock != null) Menus.Item(it, "Overclock…", OpenOverclock);
+        }
+
         void UpdateItems(ToolStripItemCollection it, Theme t)
         {
             var u = Menus.Sub(it, "Updates", t);
@@ -288,6 +328,7 @@ namespace BatteryWidget
             var w = Menus.Sub(it, "Widgets", t);
             Switches(w.DropDownItems);
             Pin?.Menu(it, t);
+            GameItems(it, t);
             UpdateItems(it, t);
             if (Native.OnWindows)
             {
@@ -340,6 +381,7 @@ namespace BatteryWidget
             }
             Menus.Sep(it);
             Pin?.Menu(it, t);
+            GameItems(it, t);
             UpdateItems(it, t);
             if (Native.OnWindows)
             {
@@ -478,6 +520,8 @@ namespace BatteryWidget
             SaveAll();
             foreach (var w in new WidgetWindow[] { Stream, Bin, Weather, System, Battery }) if (w != null) try { w.Shutdown(); } catch { }
             try { Pin?.Dispose(); } catch { }                                 // pinned windows go back to normal
+            try { Overlay?.Dispose(); } catch { }
+            try { Overclock?.Leave(true); } catch { }
             if (Tray != null) { Tray.Visible = false; Tray.Dispose(); }
             Application.DoEvents();
             WinUtil.HardExit(0);
