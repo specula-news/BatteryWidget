@@ -677,7 +677,7 @@ namespace BatteryWidget
                 Menus.Item(pi, "Shift + drag a device to change the order", null, null, false);
                 Menus.Sep(pi);
                 Menus.Item(pi, "Inside the taskbar (recommended)", () => { if (!C.Bool("tb_embed", true)) { C["tb_embed"] = true; Save(); Suite?.RestartAll(); } }, C.Bool("tb_embed", true));
-                Menus.Item(pi, "Floating above the taskbar", () => { if (C.Bool("tb_embed", true)) { C["tb_embed"] = false; Save(); Suite?.RestartAll(); } }, !C.Bool("tb_embed", true));
+                Menus.Item(pi, "Floating above the taskbar", () => { if (C.Bool("tb_embed", true)) { C["tb_embed"] = false; C["tb_again"] = 1; Save(); Suite?.RestartAll(); } }, !C.Bool("tb_embed", true));
                 Menus.Sep(pi);
                 Menus.Item(pi, "Move next to the tray", ResetTaskbarSpot);
                 CrossItems(pi);

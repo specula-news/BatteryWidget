@@ -12,7 +12,8 @@ using System.Windows.Forms;
 
 namespace BatteryWidget
 {
-    public class Preset { public string Name; public Tune Tune; }
+    /// <summary>Shared: it is to be on the server too. By: under this name; null = the user's.</summary>
+    public class Preset { public string Name, By; public Tune Tune; public bool Shared; }
 
     /// <summary>What is set on the card and what is kept of it. Used from one thread at a time (Lock).</summary>
     public class Overclock
@@ -36,19 +37,33 @@ namespace BatteryWidget
                 if (_tried) return _card; _tried = true; string why = null;
                 try { _card = _open != null ? _open() : Native.OnWindows ? NvCard.Open(out why) : null; } catch (Exception ex) { why = ex.Message; }
                 Why = _card == null ? why ?? "Only for NVIDIA cards." : null;
-                if (_card != null && C["ready"] == null)                   // once: what somebody deletes stays deleted
+                if (_card != null && C.Int("ready") < 2)                   // once: what somebody deletes stays deleted
                 {
-                    var all = Presets(); foreach (var r in Ready) if (_card.Name.IndexOf(r.Item2, StringComparison.OrdinalIgnoreCase) >= 0 && all.All(p => p.Name != r.Item1)) all.Add(new Preset { Name = r.Item1, Tune = r.Item3 });
-                    Presets(all); C["ready"] = 1; C.Save();
+                    var all = Presets(); foreach (var r in Ready) if (_card.Name.IndexOf(r.Item2, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        var p = all.FirstOrDefault(x => x.Name == r.Item1); if (p == null && C.Int("ready") == 0) all.Add(p = new Preset { Name = r.Item1, Tune = r.Item3 });
+                        if (p != null && p.Tune.Same(r.Item3)) { p.Shared = true; p.By = r.Item1; }      // (since the server keeps them: this one too)
+                    }
+                    Presets(all); C["ready"] = 2; C.Save();
                 }
                 return _card;
             }
         }
 
         // ---- presets ----
-        public List<Preset> Presets() => C.List("presets").OfType<Dictionary<string, object>>().Select(d => new Preset { Name = Cfg.S(d, "name", ""), Tune = Tune.Load(d) }).Where(p => p.Name != "" && p.Tune != null).ToList();
-        void Presets(List<Preset> all) => C["presets"] = all.Select(p => { var d = p.Tune.Save(); d["name"] = p.Name; return (object)d; }).ToList();
-        public void SavePreset(string name, Tune t) { var all = Presets(); all.RemoveAll(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)); all.Add(new Preset { Name = name, Tune = t.Copy() }); Presets(all); C.Save(); }
+        public List<Preset> Presets() => C.List("presets").OfType<Dictionary<string, object>>().Select(d => new Preset { Name = Cfg.S(d, "name", ""), Tune = Tune.Load(d), Shared = d.ContainsKey("share") && d["share"] is bool b && b, By = Cfg.S(d, "by") }).Where(p => p.Name != "" && p.Tune != null).ToList();
+        void Presets(List<Preset> all) => C["presets"] = all.Select(p => { var d = p.Tune.Save(); d["name"] = p.Name; if (p.Shared) d["share"] = true; if (p.By != null) d["by"] = p.By; return (object)d; }).ToList();
+        public void SavePreset(string name, Tune t, bool share = false) { var all = Presets(); all.RemoveAll(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)); all.Add(new Preset { Name = name, Tune = t.Copy(), Shared = share }); Presets(all); C.Save(); }
+        public void Share(string name, bool on) { var all = Presets(); foreach (var p in all.Where(p => p.Name == name)) p.Shared = on; Presets(all); C.Save(); }
+        /// <summary>Where the shared ones are kept; null: no address is known.</summary>
+        public Func<PresetServer> Server = () => null;
+        /// <summary>The name that goes with them.</summary>
+        public Func<string> UsualName = () => Environment.UserName;
+        public string Me { get { string s = C.Str("me").Trim(); return s != "" ? s : UsualName(); } set { C["me"] = value.Trim(); C.Save(); } }
+        /// <summary>Somebody else's numbers, held to what this card can do.</summary>
+        public Tune Fit(Tune t) => new Tune { Core = Card.Core.Can ? Near(Card.Core, 500, 500).In(t.Core) : 0, Mem = Card.Mem.Can ? Near(Card.Mem, 1000, 3000).In(t.Mem) : 0, Power = Card.Power.In(t.Power), Temp = Card.Temp.Can ? Card.Temp.In(t.Temp > 0 ? t.Temp : Card.Temp.Usual) : 0, Fan = t.Fan.HasValue && Card.Fan.Can ? (int?)Card.Fan.In(t.Fan.Value) : null };
+        /// <summary>The driver allows more than any card can do: sliders that go that far can't be aimed.</summary>
+        public static Range Near(Range r, int down, int up) => r.Can ? new Range { Min = Math.Max(r.Min, -down), Max = Math.Min(r.Max, up) } : r;
         public void DropPreset(string name) { var all = Presets(); all.RemoveAll(p => p.Name == name); Presets(all); C.Save(); }
         public Tune Standard => new Tune { Temp = Card?.Temp.Usual ?? 0 };
 
@@ -189,19 +204,21 @@ namespace BatteryWidget
 
     public class OverclockForm : ThemedForm
     {
-        readonly Overclock O; readonly Suite _suite; readonly Label _live, _note; readonly FlowLayoutPanel _presets; readonly Slide _core, _mem, _power, _temp, _fan; readonly CheckBox _auto, _start; readonly Button _apply, _keep, _back;
+        readonly Overclock O; readonly Suite _suite; readonly Label _live, _note, _where; readonly FlowLayoutPanel _presets, _theirs; readonly Slide _core, _mem, _power, _temp, _fan; readonly CheckBox _auto, _start; readonly Button _apply, _keep, _back;
         readonly System.Windows.Forms.Timer _tick = new System.Windows.Forms.Timer { Interval = 1000 }; int _left; bool _busy, _reading; Tune _now; readonly bool _may;
 
         public OverclockForm(Suite s, Overclock o, Theme t, bool? may = null) : base(t)
         {
-            O = o; _suite = s; _may = may ?? Native.IsAdmin; Text = "Overclock – Battery Widget"; ClientSize = new Size(600, 512); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
+            O = o; _suite = s; _may = may ?? Native.IsAdmin; Text = "Overclock – Battery Widget"; ClientSize = new Size(600, 546); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
             var root = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(26, 16, 26, 12), BackColor = BgSolid }; Controls.Add(root);
             var card = o.Card; root.Controls.Add(Lbl(card == null ? "Overclock" : card.Name.Replace("NVIDIA ", ""), false, 16, true));
             if (card == null) { root.Controls.Add(Lbl(o.Why, true)); ClientSize = new Size(600, 130); return; }
             _live = Lbl(" ", true); _live.Margin = new Padding(3, 2, 3, 8); root.Controls.Add(_live);
-            _presets = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(548, 0), MinimumSize = new Size(548, 34), Margin = new Padding(0, 0, 0, 8) }; root.Controls.Add(_presets);
+            _presets = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(548, 0), MinimumSize = new Size(548, 34), Margin = new Padding(0, 0, 0, 4) }; root.Controls.Add(_presets);
+            _where = Lbl("On the server", true, 8.75f); _where.Margin = new Padding(3, 2, 3, 4); root.Controls.Add(_where);
+            _theirs = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(548, 0), MinimumSize = new Size(548, 34), Margin = new Padding(0, 0, 0, 8) }; root.Controls.Add(_theirs);
             Func<int, string> plus = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.Abs(v) + " MHz"; Func<string, Range, int, Func<int, string>, Slide> slide = (n, r, step, say) => { var x = new Slide(t, n, r, step, say) { BackColor = BgSolid, Margin = new Padding(3, 0, 3, 0) }; x.Moved += Changed; root.Controls.Add(x); return x; };
-            _core = slide("Core clock", Near(card.Core, 500, 500), 5, plus); _mem = slide("Memory clock", Near(card.Mem, 1000, 3000), 25, plus);
+            _core = slide("Core clock", Overclock.Near(card.Core, 500, 500), 5, plus); _mem = slide("Memory clock", Overclock.Near(card.Mem, 1000, 3000), 25, plus);
             _power = slide("Power limit", card.Power, 1, v => v + " %"); _temp = slide("Temperature limit", card.Temp, 1, v => v + " °C"); _fan = slide("Fan", card.Fan, 1, v => _auto != null && _auto.Checked ? "automatic" : v + " %");
             _auto = Tick("Automatic fan: the card decides"); _auto.Enabled = card.Fan.Can; _auto.CheckedChanged += (x, e) => { _fan.Off = _auto.Checked; Changed(); }; root.Controls.Add(_auto);
             _start = Tick("Set what is kept at every start (not after a crash)"); _start.CheckedChanged += (x, e) => { if (O.AtStart != _start.Checked) O.AtStart = _start.Checked; }; root.Controls.Add(_start);
@@ -210,11 +227,9 @@ namespace BatteryWidget
             _apply = Btn(_may ? "Apply" : "Run as administrator to change it…", true); _keep = Btn("Keep", true); _back = Btn("Go back"); bar.Controls.AddRange(new Control[] { _apply, _keep, _back }); _keep.Visible = _back.Visible = false;
             _apply.Click += (x, e) => { if (_may) Go(); else { Close(); _suite.EnableAdmin(" --overclock"); } }; _keep.Click += (x, e) => { O.Keep(); Idle(null); Fill(); }; _back.Click += (x, e) => GoBack("The settings from before are on the card again.");
             _tick.Tick += (x, e) => Second(); FormClosing += (x, e) => { if (O.Trial != null) O.Back(); _tick.Stop(); };      // closed without "Keep"
-            lock (O.Lock) _now = card.Set(); Show(O.Trial ?? _now); Fill(); Idle(null); _tick.Start();
+            _server = o.Server(); lock (O.Lock) _now = card.Set(); Show(O.Trial ?? _now); Fill(); Idle(null); _tick.Start();
         }
 
-        /// <summary>The driver allows more than any card can do: sliders that go that far can't be aimed.</summary>
-        static Range Near(Range r, int down, int up) => r.Can ? new Range { Min = Math.Max(r.Min, -down), Max = Math.Min(r.Max, up) } : r;
         CheckBox Tick(string text) => new CheckBox { Text = text, AutoSize = true, ForeColor = ForeColor, BackColor = BgSolid, FlatStyle = FlatStyle.Standard, Margin = new Padding(3, 6, 3, 0) };
 
         public Tune Wanted => new Tune { Core = _core.Value, Mem = _mem.Value, Power = _power.Value, Temp = O.Card.Temp.Can ? _temp.Value : 0, Fan = _auto.Checked || !O.Card.Fan.Can ? (int?)null : _fan.Value };
@@ -222,25 +237,71 @@ namespace BatteryWidget
 
         int _row; bool _open;
         Button Sized(Button b) => _open ? Fit(b) : b;                      // the first ones grow with the window
+        Button One(FlowLayoutPanel to, string text, Tune tune, string tip, Action<ToolStripItemCollection> menu)
+        {
+            var b = Sized(Btn(text, tune.Same(Wanted))); b.UseMnemonic = false; b.Tag = tune; b.Margin = new Padding(3, 0, 5, 5); b.Click += (s, e) => { Show(tune); Mark(); }; _tips.SetToolTip(b, tip);
+            if (menu != null) { var m = new ContextMenuStrip(); Menus.Style(m, T); menu(m.Items); b.ContextMenuStrip = m; }
+            to.Controls.Add(b); return b;
+        }
+        readonly ToolTip _tips = new ToolTip(); PresetServer _server;
+        /// <summary>The preset that the sliders show has the color.</summary>
+        void Mark()
+        {
+            var w = Wanted; foreach (var b in _presets.Controls.OfType<Button>().Concat(_theirs.Controls.OfType<Button>())) { var t = b.Tag as Tune; if (t != null) Look(b, t.Same(w)); }
+        }
+        void Look(Button b, bool on) { using (var like = Btn("", on)) { b.BackColor = like.BackColor; b.ForeColor = like.ForeColor; b.FlatAppearance.BorderColor = like.FlatAppearance.BorderColor; } }
+        static void Empty(FlowLayoutPanel p) { foreach (Control c in p.Controls.Cast<Control>().ToList()) { p.Controls.Remove(c); c.Dispose(); } }
+
         void Fill()                                                       // the presets
         {
-            foreach (Control c in _presets.Controls.Cast<Control>().ToList()) { _presets.Controls.Remove(c); c.Dispose(); }
-            var w = Wanted; Action<string, Tune, bool> add = (name, tune, own) =>
+            SuspendLayout(); _tips.RemoveAll(); Empty(_presets); Empty(_theirs); var card = O.Card.Name; bool server = _server != null;
+            One(_presets, "Standard", O.Standard, O.Standard.Say(), null);
+            foreach (var p0 in O.Presets())
             {
-                var b = Sized(Btn(name, tune.Same(w))); b.Margin = new Padding(3, 0, 5, 5); b.Click += (s, e) => { Show(tune); Fill(); }; new ToolTip().SetToolTip(b, tune.Say() + (own ? "\nRight-click: delete" : ""));
-                if (own) { var m = new ContextMenuStrip(); Menus.Style(m, T); Menus.Item(m.Items, "Delete " + name, () => { O.DropPreset(name); Fill(); }); b.ContextMenuStrip = m; }
-                _presets.Controls.Add(b);
-            };
-            add("Standard", O.Standard, false); foreach (var p in O.Presets()) add(p.Name, p.Tune, true);
-            var save = Sized(Btn("Save as…")); save.Margin = new Padding(3, 0, 5, 5); save.Click += (s, e) => { using (var f = new PresetName(T)) if (f.ShowDialog(this) == DialogResult.OK) { O.SavePreset(f.Value, Wanted); Fill(); } }; _presets.Controls.Add(save);
-            int more = _presets.Height - _row; if (_row > 0 && more != 0) ClientSize = new Size(ClientSize.Width, ClientSize.Height + more); _row = _presets.Height;      // two rows of presets: a taller window
+                var p = p0; One(_presets, p.Name, p.Tune, p.Tune.Say() + (p.Shared && server ? "\nOn the server too" : "") + "\nRight-click: " + (server ? "the server, delete" : "delete"), it =>
+                {
+                    if (server) Menus.Item(it, "On the server, for everybody with this card", () => { O.Share(p.Name, !p.Shared); if (p.Shared) Remove(_all.Where(x => x.Mine && x.Card == card && string.Equals(x.Name, p.Name, StringComparison.OrdinalIgnoreCase)).ToList()); else Sync(); Fill(); }, p.Shared);
+                    Menus.Item(it, "Delete " + p.Name, () => { O.DropPreset(p.Name); if (p.Shared) Remove(_all.Where(x => x.Mine && x.Card == card && string.Equals(x.Name, p.Name, StringComparison.OrdinalIgnoreCase)).ToList()); Fill(); });
+                });
+            }
+            var save = Sized(Btn("Save as…")); save.Margin = new Padding(3, 0, 5, 5); save.Click += (s, e) => { using (var f = new PresetName(T, server ? O.Me : null)) if (f.ShowDialog(this) == DialogResult.OK) { if (f.Me != null && f.Me != O.Me) O.Me = f.Me; O.SavePreset(f.Value, Wanted, f.Share); Fill(); Sync(); } }; _presets.Controls.Add(save);
+
+            // what everybody put there for the same card
+            var here = _all.Where(x => x.Card == card).ToList(); int more = _all.Count - here.Count;
+            foreach (var x0 in here.Take(12)) { var x = x0; var t = O.Fit(x.Tune); One(_theirs, x.Name + (x.By == "" || x.By == x.Name ? "" : "  ·  " + x.By), t, t.Say() + (x.By == "" ? "" : "\nFrom " + x.By), !x.Mine ? null : (Action<ToolStripItemCollection>)(it => Menus.Item(it, "Take it off the server", () => { O.Share(x.Name, false); Remove(new List<SharedPreset> { x }); Fill(); }))); }
+            _where.Text = !server ? "On the server: to share presets with friends, fill in the address of your streaming page (the widget's Streaming button)." : _trouble != null ? "On the server: " + char.ToLowerInvariant(_trouble[0]) + _trouble.Substring(1) : !_read ? "On the server: looking…"
+                : here.Count == 0 ? "On the server: nothing for this card yet. Save as… puts yours there." + (more > 0 ? $" ({more} for other cards)" : "") : "On the server, from everybody with this card" + (more > 0 ? $" ({more} more for other cards)" : "");
+            _theirs.Visible = here.Count > 0; ResumeLayout(true);
+            int high = _presets.Height + (here.Count > 0 ? _theirs.Height : 0) + _where.Height, grow = high - _row; if (_row > 0 && grow != 0) ClientSize = new Size(ClientSize.Width, ClientSize.Height + grow); _row = high;      // more rows: a taller window
+        }
+
+        // ---- the server ----
+        List<SharedPreset> _all = new List<SharedPreset>(); bool _read, _syncing, _again; string _trouble; int _since;
+        /// <summary>In the background: puts there what is to be there, and gets what the others have.</summary>
+        void Sync()
+        {
+            var s = _server = O.Server(); if (s == null) return; if (_syncing) { _again = true; return; } _syncing = true; _since = 0; var own = O.Presets(); string card = O.Card.Name, me = O.Me;
+            new Thread(() =>
+            {
+                List<SharedPreset> all = null; string no = null; try { all = s.Sync(card, own, me); } catch (Exception ex) { no = StreamRoom.Why(ex); }
+                OnUi(() =>
+                {
+                    _syncing = false; if (_again) { _again = false; Sync(); return; }
+                    bool same = _read && no == _trouble && (all == null || all.Select(x => x.Doc + x.At).SequenceEqual(_all.Select(x => x.Doc + x.At))); _read = true; _trouble = no; if (all != null) _all = all; if (!same) Fill();
+                });
+            }) { IsBackground = true, Name = "presets" }.Start();
+        }
+        void Remove(List<SharedPreset> l)
+        {
+            var s = _server; if (s == null || l.Count == 0) return; _all = _all.Except(l).ToList();
+            new Thread(() => { try { foreach (var x in l) s.Drop(x.Doc); } catch { } OnUi(Sync); }) { IsBackground = true, Name = "presets" }.Start();
         }
 
         bool _filling;
         void Changed()
         {
             if (_auto == null || _presets == null || _filling || !IsHandleCreated) return;
-            _filling = true; BeginInvoke((Action)(() => { _filling = false; if (!IsDisposed) { Fill(); if (O.Trial == null) Idle(null); } }));
+            _filling = true; BeginInvoke((Action)(() => { _filling = false; if (!IsDisposed) { Mark(); if (O.Trial == null) Idle(null); } }));
         }
 
         void Can(bool on) { _apply.Enabled = on; _apply.BackColor = on ? Color.FromArgb(255, T.Accent) : CardSolid; _apply.FlatAppearance.BorderColor = on ? _apply.BackColor : BorderSolid; }
@@ -265,26 +326,30 @@ namespace BatteryWidget
         void Count() { _note.ForeColor = ForeColor; _note.Text = (_no == "" ? "On the card now. " : "Not everything worked: " + _no + ". ") + "Is the picture fine? It goes back in " + _left + " seconds."; }
         void GoBack(string say) { string no = O.Back(); lock (O.Lock) _now = O.Card.Set(); Show(_now); Fill(); Idle(no == "" ? say : "Going back didn't work completely: " + no); }
 
-        protected override void OnShown(EventArgs e) { base.OnShown(e); _open = true; if (_live == null) return; _row = _presets.Height; Second(); }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); _open = true; if (_live == null) return; _row = _presets.Height + (_theirs.Visible ? _theirs.Height : 0) + _where.Height; Second(); Sync(); }
         void Second()
         {
+            if (O.Trial == null && ++_since >= 30) Sync();                // somebody may have put a new one there
             if (O.Trial != null && !_busy && --_left <= 0) GoBack("It went back by itself: Keep wasn't pressed."); else if (O.Trial != null && !_busy) Count();
             if (_reading) return; _reading = true;
             new Thread(() => { CardNow r = null; try { r = O.Card.Read(); } catch { } OnUi(() => { _reading = false; if (r != null) _live.Text = $"{r.Clock:0} MHz  ·  memory {r.MemClock:0} MHz  ·  {r.Temp:0} °C  ·  {r.Watts:0} W  ·  fan {r.Fan:0} %"; }); }) { IsBackground = true }.Start();
         }
-        protected override void Dispose(bool disposing) { if (disposing) _tick.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { _tick.Dispose(); _tips.Dispose(); } base.Dispose(disposing); }
     }
 
     public class PresetName : ThemedForm
     {
-        public string Value;
-        public PresetName(Theme t) : base(t)
+        public string Value, Me; public bool Share;
+        /// <summary>me: the name that goes with it on the server; null: there is no server to put it on.</summary>
+        public PresetName(Theme t, string me) : base(t)
         {
-            Text = "Save preset"; ClientSize = new Size(340, 130); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent;
-            var root = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(20, 14, 20, 10), BackColor = BgSolid }; root.Controls.Add(Lbl("Name", true));
-            var b = new TextBox { Width = 292, MaxLength = 24, BorderStyle = BorderStyle.FixedSingle, BackColor = CardSolid, ForeColor = ForeColor, Font = new Font(Fonts.Ui, 10f) }; root.Controls.Add(b);
+            Text = "Save preset"; ClientSize = new Size(380, me == null ? 130 : 220); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent;
+            var root = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(20, 14, 20, 10), BackColor = BgSolid };
+            Func<string, string, int, TextBox> box = (text, v, most) => { root.Controls.Add(Lbl(text, true)); var b = new TextBox { Text = v, Width = 332, MaxLength = most, BorderStyle = BorderStyle.FixedSingle, BackColor = CardSolid, ForeColor = ForeColor, Font = new Font(Fonts.Ui, 10f), AccessibleName = text }; root.Controls.Add(b); return b; };
+            var name = box("Name", "", 24); CheckBox share = null; TextBox who = null;
+            if (me != null) { share = new CheckBox { Text = "On the server too, for everybody with this card", Checked = true, AutoSize = true, ForeColor = ForeColor, BackColor = BgSolid, Margin = new Padding(3, 8, 3, 6) }; root.Controls.Add(share); who = box("Your name there", me, 30); share.CheckedChanged += (s, e) => who.Enabled = share.Checked; }
             var bar = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 8, 0, 0) }; var ok = Btn("Save", true); var no = Btn("Cancel"); bar.Controls.AddRange(new Control[] { ok, no }); root.Controls.Add(bar); Controls.Add(root); AcceptButton = ok; CancelButton = no; no.DialogResult = DialogResult.Cancel;
-            ok.Click += (s, e) => { Value = b.Text.Trim(); if (Value == "" || Value == "Standard") return; DialogResult = DialogResult.OK; };
+            ok.Click += (s, e) => { Value = name.Text.Trim(); if (Value == "" || Value == "Standard") { name.Focus(); return; } Share = share != null && share.Checked; Me = who != null && who.Text.Trim() != "" ? who.Text.Trim() : null; DialogResult = DialogResult.OK; };
         }
     }
 

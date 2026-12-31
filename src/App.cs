@@ -117,9 +117,18 @@ namespace BatteryWidget
             if (BinOn) WidgetWindow.Later(200, StartBin);                   // these two last: they take the first free spot in the taskbar
             if (StreamOn) WidgetWindow.Later(280, StartStream);
             var oc = Cfg.Load("Overlay.json", global::BatteryWidget.Overlay.Defaults()); var cc = Cfg.Load("Overclock.json", global::BatteryWidget.Overclock.Defaults()); if (_demo) oc.Persist = cc.Persist = false;
-            Overlay = new Overlay(this, oc, Hub); Overclock = new Overclock(cc, _demo ? (Func<ICard>)(() => new DemoCard()) : null);
+            Overlay = new Overlay(this, oc, Hub); Overclock = new Overclock(cc, _demo ? (Func<ICard>)(() => new DemoCard()) : null) { Server = () => _demo ? null : Presets(), UsualName = () => { var sc = StreamSettings(); string n = sc.Str("name"); return n != "" ? n : Environment.UserName; } };
             if (!_demo) { WidgetWindow.Later(3000, () => Overlay?.Start()); BeginOverclock(); }
             if (!_demo && Cfg.Bool("update_check", true)) WidgetWindow.Later(12000, () => CheckUpdates(false));   // quietly, in the background
+        }
+
+        Cfg StreamSettings() => Stream != null && !Stream.IsDisposed ? Stream.C : Cfg.Load("Streaming.json", StreamView.Defaults());
+        /// <summary>The server that keeps the shared presets: the streaming page's. null: no address is known.</summary>
+        PresetServer Presets()
+        {
+            var sc = StreamSettings(); var l = StreamLink.Parse(sc.Str("link") != "" ? sc.Str("link") : Cfg.Str("from")); if (l == null) return null;
+            string dev = sc.Str("dev") != "" ? sc.Str("dev") : Overclock.C.Str("dev"); if (dev == "") { Overclock.C["dev"] = dev = Guid.NewGuid().ToString("N").Substring(0, 16); Overclock.C.Save(); }
+            return new PresetServer(l, dev);
         }
 
         // ---- the graphics card ------------------------------------------------------------------------------

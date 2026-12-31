@@ -40,7 +40,7 @@ namespace BatteryWidget
         readonly ToolTip _tip = new ToolTip { InitialDelay = 350, ReshowDelay = 80, ShowAlways = true };
         string _tipText;
         Point? _dragScreen; Point _dragFrom; bool _dragMoved, _pressMoon, _pressScan; string _reorderKey; Cell _pressCell;
-        int _keyTick; bool _fsHidden, _ahHidden;
+        int _keyTick; bool _keyOld, _keyKnown; bool _fsHidden, _ahHidden;
         public static float Dpi = 1f;
         bool _childAlpha;                                       // embedded with real transparency (Windows 8+), else the color key
         IntPtr _layer;                                          // the wallpaper layer when we live behind the desktop icons
@@ -100,6 +100,8 @@ namespace BatteryWidget
         {
             C = cfg;
             TaskbarMode = cfg.Str("mode") == "taskbar";
+            // Up to 4.1.20 a game that lay over the taskbar at the start was taken for "Windows doesn't let it inside". Those get one more try.
+            if (TaskbarMode) { if (!cfg.Bool("tb_embed", true) && cfg["tb_again"] == null) cfg["tb_embed"] = true; cfg["tb_again"] = 1; }
             Embedded = TaskbarMode && cfg.Bool("tb_embed", true) && Native.OnWindows;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -284,12 +286,10 @@ namespace BatteryWidget
             if (TaskbarMode)
             {
                 _tick.Start();
-                if (!Embedded)
-                {
-                    _z.Start();
-                    _hookProc = (h, ev, hw, o, c, t, tm) => { foreach (int ms in new[] { 0, 40, 120, 300, 700 }) Later(ms, () => { if (Visible) WinUtil.SetTopmost(Handle); }); };
-                    if (Native.OnWindows) _hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, _hookProc, 0, 0, 0);
-                }
+                if (!Embedded) _z.Start();
+                // Another window comes to the front: the Start menu over a game, say. The taskbar comes up with it, and this has to be on it at once.
+                _hookProc = (h, ev, hw, o, c, t, tm) => { foreach (int ms in new[] { 0, 40, 120, 300, 700 }) { int at = ms; Later(ms, () => ToTheTop(at)); } };
+                if (Native.OnWindows) _hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, _hookProc, 0, 0, 0);
             }
             Relayout();
         }
@@ -421,6 +421,14 @@ namespace BatteryWidget
 
         /// <summary>Is the widget really visible inside the taskbar? If Windows hides it, switch to floating above the
         /// taskbar instead of staying invisible.</summary>
+        void ToTheTop(int ms)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            if (Embedded) { RaiseInTaskbar(); if (ms >= 300 && _keyOld) RefreshKey(false); return; }
+            if (ms == 40 || ms == 300) TaskbarTick();                      // was it hidden for the game?
+            if (Visible) WinUtil.SetTopmost(Handle);
+        }
+
         void CheckShown(int failures)
         {
             if (!Embedded || _frame == null || !IsHandleCreated || !Visible || !WinUtil.TaskbarVisible()) return;
@@ -434,9 +442,10 @@ namespace BatteryWidget
             if (painted == null) return;
             var p = PointToScreen(painted.Value);
             IntPtr hit = DeskNative.WindowFromPoint(new POINT(p.X, p.Y));
-            if (hit == Handle) return;
+            if (hit == Handle || hit == IntPtr.Zero) return;
+            if (!WinUtil.InTaskbar(hit) || Control.FromHandle(hit) != null) { Later(20000, () => CheckShown(failures)); return; }      // a game or another window lies over the taskbar: that says nothing
             if (failures < 1) { RaiseInTaskbar(); Later(2500, () => CheckShown(failures + 1)); return; }
-            C["tb_embed"] = false; Save();
+            C["tb_embed"] = false; C["tb_again"] = 1; Save();
             Toast.Show("dot", "Showing it above the taskbar", "Windows didn't let it inside the taskbar on this PC.", MenuTheme, 5000);
             Later(1500, () => Suite?.RestartAll());
         }
@@ -446,7 +455,9 @@ namespace BatteryWidget
         void RefreshKey(bool force)
         {
             if (!Embedded || _childAlpha) return;
-            var c = WinUtil.SampleTaskbarColor() ?? ((Themes.WindowsLight(true) ?? false) ? Color.FromArgb(238, 238, 238) : Color.FromArgb(32, 32, 32));
+            bool see = WinUtil.TaskbarOnTop(); _keyOld = !see; if (!see && _keyKnown && WinUtil.IsLayered(Handle) && !force) return;      // what is seen there now is the game's color
+            var seen = see ? WinUtil.SampleTaskbarColor() : _keyKnown ? Key : (Color?)null; if (see && seen != null) _keyKnown = true;
+            var c = seen ?? ((Themes.WindowsLight(true) ?? false) ? Color.FromArgb(238, 238, 238) : Color.FromArgb(32, 32, 32));
             bool changed = c.ToArgb() != Key.ToArgb();
             Key = c;
             if (force || changed || !WinUtil.IsLayered(Handle)) WinUtil.SetColorKey(Handle, Key, (byte)Math.Round(255 * C.Num("opacity", 1)));
@@ -912,6 +923,7 @@ namespace BatteryWidget
             var area = Screen.FromPoint(new Point(at.Left + at.Width / 2, at.Top + at.Height / 2)).WorkingArea;
             m.Show(Place(area, at, m.GetPreferredSize(Size.Empty), gap));
             Put(m, Place(area, at, m.Size, gap), 2);                 // its real size is only certain once it is there
+            if (Native.OnWindows) foreach (int ms in new[] { 150, 500 }) WidgetWindow.Later(ms, () => { if (!m.IsDisposed && m.Visible) WinUtil.SetTopmost(m.Handle); });      // a game that is still on its way back doesn't get over it
         }
         static void Put(ToolStripDropDown m, Point p, int about) { if (Math.Abs(m.Left - p.X) > about || Math.Abs(m.Top - p.Y) > about) m.Location = p; }
 

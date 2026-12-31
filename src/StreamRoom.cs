@@ -179,7 +179,7 @@ namespace BatteryWidget
         }
 
         string Url(string kind) => _l.Base + "_db/" + kind + "-" + _l.Room;
-        object Call(string method, string url, string body = null)
+        public static object Call(string method, string url, string body = null)
         {
             var r = (HttpWebRequest)WebRequest.Create(url); r.Method = method; r.Timeout = 15000; r.ReadWriteTimeout = 15000; r.UserAgent = "BatteryWidget";
             if (body != null) { var b = Encoding.UTF8.GetBytes(body); r.ContentType = "application/json"; r.ContentLength = b.Length; using (var s = r.GetRequestStream()) s.Write(b, 0, b.Length); }

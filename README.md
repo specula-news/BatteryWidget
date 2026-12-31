@@ -46,6 +46,8 @@ earlier (Python) version.
 - **Overclock** (right-click → *Overclock…*, NVIDIA cards) – core and memory clock, power limit, temperature limit and fan, with presets.
   New settings go back by themselves after 20 seconds unless you press *Keep*; after a crash nothing is set at the start; nothing is stored in
   the card. Needs administrator rights. Voltage isn't touched. Close other overclocking programs first.
+  With the address of a Li'Server streaming page, presets can be shared: everybody with the same card sees them under *On the server* and can put
+  their own there (*Save as…*). Only the preset's name, its numbers, the card's model and the name you choose are sent.
 - **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 

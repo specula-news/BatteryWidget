@@ -70,6 +70,18 @@ namespace BatteryWidget
             return vis.Width > 8 && vis.Height > 8;
         }
 
+        /// <summary>Is this window the taskbar, or something inside it?</summary>
+        public static bool InTaskbar(IntPtr h) { var tray = TrayHwnd; return h != IntPtr.Zero && tray != IntPtr.Zero && (h == tray || DeskNative.GetAncestor(h, 2) == tray); }
+
+        /// <summary>Can the taskbar be seen, or does a game (or anything else) lie over it?</summary>
+        public static bool TaskbarOnTop()
+        {
+            var r = WindowRect(TrayHwnd); if (r == null || !TaskbarVisible()) return false;
+            var c = r.Value; bool wide = c.Width >= c.Height; int seen = 0;
+            foreach (var f in new[] { 0.06, 0.3, 0.5, 0.7, 0.94 }) if (InTaskbar(DeskNative.WindowFromPoint(new POINT(wide ? (int)(c.Left + f * c.Width) : c.Left + c.Width / 2, wide ? c.Top + c.Height / 2 : (int)(c.Top + f * c.Height))))) seen++;
+            return seen >= 3;
+        }
+
         // --- the color key: our background is painted in the taskbar's own color and cut out ---------
         public static Color? SampleTaskbarColor()
         {
