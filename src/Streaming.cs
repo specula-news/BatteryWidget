@@ -55,7 +55,7 @@ namespace BatteryWidget
         {
             Text = "Streaming";
             if (C.Str("dev", "") == "") C["dev"] = Guid.NewGuid().ToString("N").Substring(0, 16);
-            _t.Tick += (s, e) => { if (Live) { Wave(); if (++_slow % 40 != 0) return; } LookAgain(); };      // also notices who is gone without having said so
+            _t.Tick += (s, e) => { if (Live) { Wave(); if (++_slow % 8 == 0) _bar?.Sweep(true); if (_slow % 40 != 0) return; } LookAgain(); };      // also notices who is gone without having said so
         }
         int _slow;
         public string PersonName { get { string n = C.Str("name", ""); return n != "" ? n : Environment.UserName; } }
@@ -131,7 +131,7 @@ namespace BatteryWidget
         public void OpenPage(bool live)
         {
             if (_link == null) { SetUp(); return; }
-            Ask(live ? "Go live in" : "Open the page in", live ? 1 : 0, () => _link.Page(PersonName, Dev, live ? "live" : "watch"));
+            Ask(live ? "Start stream in" : "Open the page in", live ? 1 : 0, () => _link.Page(PersonName, Dev, live ? "live" : "watch", Word));
         }
         public void OpenStudio()
         {
@@ -215,28 +215,50 @@ namespace BatteryWidget
 
         // ---- menu ----------------------------------------------------------------------------------
         protected override void Settings(ToolStripItemCollection it, Theme t) => LookMenus(it, t, null, "Show who is streaming");
+        /// <summary>A right-click on the button: start or stop, and the menu with everything else.</summary>
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
             var t = MenuTheme; var it = menu.Items;
+            if (!common) { Everything(it, t, true); Menus.Sep(it); Settings(it, t); return; }
             if (_link == null) Menus.Item(it, "Set up streaming…", SetUp);
-            else
-            {
-                Menus.Item(it, _problem != null && !_online ? "Not connected: " + _problem : Live ? "You are streaming" : _othersLive.Count > 0 ? "Streaming now: " + string.Join(", ", _othersLive) : _others.Count > 0 ? "Here: " + string.Join(", ", _others) : "Nobody else is here", null, null, false);
-                Menus.Sep(it);
-                Menus.Item(it, "Go live", () => OpenPage(true), null, !Live);
-                Menus.Item(it, "Open the page", () => OpenPage(false));
-                Menus.Item(it, "Stream to YouTube", OpenStudio);
-                Menus.Item(it, "Write a message…", () => { Pop(true); Seen(); });
-                Menus.Item(it, "Copy the address", () => { try { Clipboard.SetText(_link.Base); Toast.Show("stream", "Address copied", "Everybody who opens it can watch and write.", MenuTheme, 4500); } catch { } });
-                Menus.Sep(it);
-                Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
-                BrowserMenu(it, t);
-                Menus.Item(it, "Hide the browser's sharing bar", () => { Set("hide_bar", !C.Bool("hide_bar", true)); Bar(); }, C.Bool("hide_bar", true));
-                Menus.Item(it, "Address, name and browser…", SetUp);
-            }
+            else if (_stopping) Menus.Item(it, "Stopping…", null, null, false);
+            else if (Live) Menus.Item(it, "Stop stream", StopLive);
+            else Menus.Item(it, "Start stream", () => OpenPage(true));
+            MenuSub(it, t, m => { Everything(m, t, false); Menus.Item(m, "Hide this button", () => Suite?.SetStream(false)); });
+        }
+        void Everything(ToolStripItemCollection it, Theme t, bool start)
+        {
+            if (_link == null) { if (start) Menus.Item(it, "Set up streaming…", SetUp); return; }
+            Menus.Item(it, _problem != null && !_online ? "Not connected: " + _problem : Live ? "You are streaming" : _othersLive.Count > 0 ? "Streaming now: " + string.Join(", ", _othersLive) : _others.Count > 0 ? "Here: " + string.Join(", ", _others) : "Nobody else is here", null, null, false);
             Menus.Sep(it);
-            if (common) { MenuSub(it, t); Menus.Item(it, "Hide this button", () => Suite?.SetStream(false)); }
-            else Settings(it, t);
+            if (start) { if (Live) Menus.Item(it, "Stop stream", StopLive, null, !_stopping); else Menus.Item(it, "Start stream", () => OpenPage(true)); }
+            Menus.Item(it, "Open the page", () => OpenPage(false));
+            Menus.Item(it, "Stream to YouTube", OpenStudio);
+            Menus.Item(it, "Write a message…", () => { Pop(true); Seen(); });
+            Menus.Item(it, "Copy the address", () => { try { Clipboard.SetText(_link.Base); Toast.Show("stream", "Address copied", "Everybody who opens it can watch and write.", MenuTheme, 4500); } catch { } });
+            Menus.Sep(it);
+            Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
+            BrowserMenu(it, t);
+            Menus.Item(it, "Remove the browser's sharing bar", () => { Set("hide_bar", !C.Bool("hide_bar", true)); Bar(); }, C.Bool("hide_bar", true));
+            Menus.Item(it, "Address, name and browser…", SetUp);
+        }
+
+        // ---- stop ----------------------------------------------------------------------------------
+        volatile bool _stopping;
+        /// <summary>What this widget and the page that it opened know, and nobody else.</summary>
+        string Word { get { string w = C.Str("word", ""); if (w == "") { var b = new byte[24]; using (var r = System.Security.Cryptography.RandomNumberGenerator.Create()) r.GetBytes(b); C["word"] = w = string.Concat(b.Select(x => x.ToString("x2"))); Save(); } return w; } }
+
+        /// <summary>First the page is asked. One that was opened before it could do that, or without the widget, is stopped with the browser's own "Stop sharing".</summary>
+        public void StopLive()
+        {
+            var r = _room; if (r == null || _stopping) return; _stopping = true; string word = Word; Func<int, bool> over = ms => { var end = DateTime.UtcNow.AddMilliseconds(ms); while (r.ImLive && DateTime.UtcNow < end) Thread.Sleep(100); return !r.ImLive; };
+            new Thread(() =>
+            {
+                string note = null; try { note = r.Stop(word); } catch (Exception ex) { Program.Log(ex); }
+                bool done = over(note == null ? 0 : 3000); if (!done) { Suite?.OnUi(() => { if (_bar != null) _bar.StopSharing(); else if (_link != null) using (var b = new ShareBar(_link.Base)) b.StopSharing(); }); done = over(5000); } r.Forget(note);
+                Action end = () => { _stopping = false; if (IsDisposed || r != _room) return; LookAgain(); if (!done) Toast.Show("stream", "The stream is still on", "It couldn't be stopped from here. Press Stop on the page.", MenuTheme, 7000); };
+                if (Suite != null) Suite.OnUi(end); else end();
+            }) { IsBackground = true, Name = "stream-stop" }.Start();
         }
     }
 

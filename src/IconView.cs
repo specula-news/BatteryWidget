@@ -113,9 +113,9 @@ namespace BatteryWidget
         /// <summary>The button's own settings: in "Menu" when it is right-clicked, and in the tray icon's menu.</summary>
         protected abstract void Settings(ToolStripItemCollection it, Theme t);
         /// <summary>The line "Menu" in a right-click on the button: its settings, and what every widget has in its menu.</summary>
-        protected void MenuSub(ToolStripItemCollection it, Theme t)
+        protected void MenuSub(ToolStripItemCollection it, Theme t, Action<ToolStripItemCollection> first = null)
         {
-            var m = Menus.Sub(it, "Menu", t).DropDownItems;
+            var m = Menus.Sub(it, "Menu", t).DropDownItems; if (first != null) { first(m); Menus.Sep(m); }
             Settings(m, t);
             if (Suite == null) return;
             Menus.Sep(m); Suite.FillCommon(m, t);

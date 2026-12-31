@@ -37,7 +37,9 @@ earlier (Python) version.
   channel. With *Follow my windows* there, the widget tells the studio which of the chosen windows is in front, and nothing else.
   When you press the button it asks which browser to use, if you have more than one; *Always use the one I pick*, or right-click →
   *Browser*, makes it stay. Chrome and Edge stream best: Firefox can't use the graphics card for it.
-  The browser's bar "… is sharing your screen" is hidden for that page, as its *Hide* does; off: right-click → *Hide the browser's sharing bar*.
+  A right-click on the button starts or stops the stream; everything else is under *Menu*. *Stop stream* works for a page that was opened with the button:
+  its note to the page is signed, so nobody else in the room can stop you.
+  The browser's bar "… is sharing your screen" is taken away for that page, so that it isn't in the picture; off: right-click → *Menu* → *Remove the browser's sharing bar*.
 - **In-game overlay** (off until you turn it on: right-click → *In-game overlay → Show it in games*) – temperature, load, clock and watts of the processor
   and the graphics card, memory and frames per second in a corner of the screen, only while a game is in front. Six designs, each with the
   same settings: lines, values, place, size, colors, plate, and your own names for the lines. It is a window of its own on top of the game:

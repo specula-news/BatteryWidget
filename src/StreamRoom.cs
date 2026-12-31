@@ -71,7 +71,8 @@ namespace BatteryWidget
         }
 
         /// <summary>what: "live" asks for the screen at once, "watch" only opens the page.</summary>
-        public string Page(string name, string dev, string what) => Base + "#n=" + Uri.EscapeDataString(name) + "&d=" + Uri.EscapeDataString(dev) + "&a=" + what;
+        /// word: what this widget signs with when it stops the stream (behind the #: a browser doesn't send that to a server).
+        public string Page(string name, string dev, string what, string word = null) => Base + "#n=" + Uri.EscapeDataString(name) + "&d=" + Uri.EscapeDataString(dev) + (string.IsNullOrEmpty(word) ? "" : "&c=" + word) + "&a=" + what;
 
         /// <summary>The page for streaming to YouTube; it asks this widget which of the chosen windows is in front.</summary>
         public string Studio(string dev) => Base + "youtube.html#d=" + Uri.EscapeDataString(dev);
@@ -102,7 +103,7 @@ namespace BatteryWidget
     /// <summary>Follows a room. Nothing here is on the UI thread; the events come from the threads that listen.</summary>
     public class StreamRoom
     {
-        class Person { public string Dev, Name; public bool Live, Chat; public double At; }
+        class Person { public string Dev, Name, Key; public bool Live, Chat; public double At; }
         readonly StreamLink _l; readonly string _dev;
         readonly Dictionary<string, Person> _people = new Dictionary<string, Person>();       // by document
         readonly HashSet<string> _known = new HashSet<string>();                              // chat messages already told about
@@ -165,6 +166,14 @@ namespace BatteryWidget
         List<Person> Here() { lock (_lock) return _people.Values.Where(p => Now - p.At < 65).ToList(); }
         public bool ImThere => Here().Any(p => p.Dev == _dev);
         public bool ImLive => Here().Any(p => p.Dev == _dev && p.Live);
+        /// <summary>Asks my own page to stop. The note is for this one stream only, and signed: nobody else in the room can do it. Gives back the note's place, for Forget.</summary>
+        public string Stop(string word)
+        {
+            string k = Here().Where(p => p.Dev == _dev && p.Live).Select(p => p.Key).FirstOrDefault(); if (k == null) return null;
+            string sig; using (var h = new HMACSHA256(Encoding.UTF8.GetBytes(word))) sig = string.Concat(h.ComputeHash(Encoding.UTF8.GetBytes("stop|" + k)).Select(b => b.ToString("x2")));
+            return Cfg.S(Call("POST", Url("w"), Cfg.ToJson(new Dictionary<string, object> { { "x", _l.Seal("w", new Dictionary<string, object> { { "v", 1 }, { "stop", _dev }, { "k", k }, { "sig", sig } }) } })) as Dictionary<string, object>, "id");
+        }
+        public void Forget(string note) { if (note != null) try { Call("DELETE", Url("w") + "/" + note); } catch (Exception) { } }
         /// <summary>The page is in front of me with its chat open: no need to pop up as well.</summary>
         public bool ChatInFront => Here().Any(p => p.Dev == _dev && p.Chat);
         public List<string> OthersLive => Here().Where(p => p.Dev != _dev && p.Live).Select(p => p.Name == "" ? "Somebody" : p.Name).Distinct().ToList();
@@ -203,7 +212,7 @@ namespace BatteryWidget
         void OnPerson(Dictionary<string, object> d, bool fresh)
         {
             string id = Cfg.S(d, "id"); double at = Cfg.N(d, "updated") ?? 0; var v = _l.Unseal("s", Cfg.S(Cfg.SubDict(d, "data"), "x") ?? ""); if (id == null || v == null) return;
-            Saw(at); lock (_lock) _people[id] = new Person { Dev = Cfg.S(v, "dev"), Name = Short(Cfg.S(v, "name"), ""), Live = Cfg.SubDict(v, "live").Count > 0, Chat = Cfg.N(v, "chat") == 1, At = at };
+            Saw(at); lock (_lock) _people[id] = new Person { Dev = Cfg.S(v, "dev"), Name = Short(Cfg.S(v, "name"), ""), Live = Cfg.SubDict(v, "live").Count > 0, Key = Cfg.S(Cfg.SubDict(v, "live"), "k"), Chat = Cfg.N(v, "chat") == 1, At = at };
             Changed?.Invoke();
         }
         void OnChat(Dictionary<string, object> d, bool fresh)
