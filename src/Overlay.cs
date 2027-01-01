@@ -94,7 +94,7 @@ namespace BatteryWidget
                 float y = pad;
                 foreach (var r in rows)
                 {
-                    Ink(g, r.Label, pad, y, h, thick, edge, r.Name);
+                    Ink(g, r.Label.ToUpperInvariant(), pad, y, h, thick, edge, r.Name);      // (the small m, s and z are for units)
                     for (int c = 0; c < r.Cells.Count; c++)
                     {
                         var cell = r.Cells[c];
@@ -134,7 +134,7 @@ namespace BatteryWidget
     }
 
     /// <summary>What is known about the window in front.</summary>
-    public class Front { public int Pid; public string Exe = "", Path = ""; public Rectangle Area; public bool Full, Exclusive; }
+    public class Front { public IntPtr Wnd; public int Pid; public string Exe = "", Path = ""; public Rectangle Area; public bool Full, Exclusive; }
 
     /// <summary>Is that a game?</summary>
     public static class Games
@@ -167,12 +167,60 @@ namespace BatteryWidget
         public OverlayWindow() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = "Battery Widget overlay"; }
         protected override CreateParams CreateParams
         {
-            get { var cp = base.CreateParams; cp.ExStyle |= (int)(Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST); return cp; }
+            get { var cp = base.CreateParams; cp.ExStyle |= (int)(Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST); if (!Moving) cp.ExStyle |= (int)Native.WS_EX_TRANSPARENT; return cp; }
         }
         protected override bool ShowWithoutActivation => true;
 
-        public void Put(Bitmap bmp, Point at)
+        // ---- moving it: for that time it takes the mouse, has a frame, and a line that says what to do ----
+        /// <summary>The user let go of it (true: and is done).</summary>
+        public event Action<bool> Dropped;
+        public bool Moving { get; private set; }
+        Point _grab; bool _held; Rectangle _done; Size _pic; int _above, _shift;
+        /// <summary>Where the overlay itself is, without the frame.</summary>
+        public Rectangle Inner => new Rectangle(Left + Frame, Top + Frame + _above, _pic.Width, _pic.Height);
+        const int Frame = 10;
+        public void MoveMode(bool on)
         {
+            if (Moving == on) return; Moving = on; _held = false; Capture = false; Cursor = on ? Cursors.SizeAll : Cursors.Default;
+            if (Native.OnWindows && IsHandleCreated) { long ex = Native.GetWindowLong(Handle, Native.GWL_EXSTYLE); Native.SetWindowLong(Handle, Native.GWL_EXSTYLE, on ? ex & ~(long)Native.WS_EX_TRANSPARENT : ex | (long)Native.WS_EX_TRANSPARENT); }
+        }
+        /// <summary>The overlay in its frame: dark enough to be seen and caught everywhere.</summary>
+        public Bitmap Framed(Bitmap pic, Color accent, Point at)
+        {
+            float k = WidgetWindow.Dpi; var f = Fonts.Get(13 * k, FontStyle.Regular, true); const string hint = "Drag it anywhere", done = "Done"; int line = (int)(30 * k), w, hw, dw; using (var one = new Bitmap(1, 1)) using (var g = Graphics.FromImage(one)) { hw = (int)Math.Ceiling(Fonts.Width(g, hint, f)); dw = (int)(Math.Ceiling(Fonts.Width(g, done, f)) + 26 * k); }
+            w = Math.Max(pic.Width, (int)(hw + dw + 18 * k)); var scr = Screen.FromPoint(at).Bounds; int was = _above; if (!_held) _above = at.Y + pic.Height + Frame + line > scr.Bottom ? line : 0; _shift = was - _above; _pic = pic.Size;      // at the bottom of the screen the line is over it
+            var b = new Bitmap(w + 2 * Frame, pic.Height + 2 * Frame + line, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit; var all = new RectangleF(1, 1, b.Width - 2, b.Height - 2);
+                using (var p = Draw.Round(all, 10)) { using (var br = new SolidBrush(Color.FromArgb(150, 14, 16, 22))) g.FillPath(br, p); using (var pen = new Pen(accent, Math.Max(1.5f, 1.5f * k)) { DashStyle = DashStyle.Dash }) g.DrawPath(pen, p); }
+                g.DrawImage(pic, new Rectangle(Frame, Frame + _above, pic.Width, pic.Height)); int y = _above > 0 ? Frame / 2 : Frame + pic.Height + Frame / 2; float mid = y + line / 2f + Fonts.Ascent(f) * 0.36f;
+                using (var br = new SolidBrush(Color.FromArgb(235, 255, 255, 255))) Fonts.Text(g, hint, f, br, Frame + 2, mid);
+                _done = new Rectangle(b.Width - Frame - dw, y + (int)(3 * k), dw, line - (int)(6 * k)); using (var p = Draw.Round(_done, _done.Height / 2f)) using (var br = new SolidBrush(accent)) g.FillPath(br, p);
+                using (var br = new SolidBrush(accent.GetBrightness() > 0.6f ? Color.Black : Color.White)) Fonts.Text(g, done, f, br, _done.X + 13 * k, mid);
+            }
+            return b;
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e); if (!Moving) return;
+            if (e.Button == MouseButtons.Right || e.Clicks == 2 || _done.Contains(e.Location)) { _held = false; Dropped?.Invoke(true); return; }
+            _held = true; _grab = e.Location; Capture = true;
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e); if (!Moving) return; if (!_held) { Cursor = _done.Contains(e.Location) ? Cursors.Hand : Cursors.SizeAll; return; }
+            var m = PointToScreen(e.Location); var at = new Point(m.X - _grab.X, m.Y - _grab.Y); var inner = new Rectangle(at.X + Frame, at.Y + Frame + _above, _pic.Width, _pic.Height);
+            if ((ModifierKeys & Keys.Alt) == 0) { var d = Overlay.Snap(Screen.FromPoint(m).Bounds, inner, (int)(14 * WidgetWindow.Dpi), 6); at.Offset(d); }
+            if (at != Location) { if (Native.OnWindows) Native.SetWindowPos(Handle, IntPtr.Zero, at.X, at.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 0x4); else Location = at; }
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (!_held) return; _held = false; Capture = false; Dropped?.Invoke(false); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (_held && !Capture) { _held = false; Dropped?.Invoke(false); } }
+
+        /// <summary>at: where its top left corner goes; while it is moved, where the overlay without the frame is at the start. keep: it stays where the mouse has put it.</summary>
+        public void Put(Bitmap bmp, Point at, bool keep = false)
+        {
+            if (keep && Visible) { at = new Point(Left, Top + _shift); _shift = 0; } else if (Moving) at = new Point(at.X - Frame, at.Y - Frame - _above);
             if (Native.OnWindows)
             {
                 IntPtr screen = Native.GetDC(IntPtr.Zero), mem = Native.CreateCompatibleDC(screen), hb = bmp.GetHbitmap(Color.FromArgb(0)), old = Native.SelectObject(mem, hb);
@@ -199,7 +247,7 @@ namespace BatteryWidget
         }
 
         public static Dictionary<string, object> Defaults() => new Dictionary<string, object> {
-            { "on", false }, { "design", "classic" }, { "corner", "tl" }, { "size", 1.0 }, { "every", 1000 }, { "colors", "classic" }, { "margin", 6 },
+            { "on", false }, { "design", "classic" }, { "corner", "tl" }, { "x", 0.0 }, { "y", 0.0 }, { "screen", "" }, { "stay", true }, { "size", 1.0 }, { "every", 1000 }, { "colors", "classic" }, { "margin", 6 },
             { "cpu", true }, { "gpu", true }, { "fps", true }, { "ram", false }, { "vram", false }, { "low", false },
             { "temp", true }, { "load", true }, { "clock", true }, { "watts", true }, { "name_cpu", "" }, { "name_gpu", "" }, { "name_vram", "" }, { "name_ram", "" }, { "name_game", "" },
             { "yes", new List<object>() }, { "no", new List<object>() } };
@@ -222,16 +270,16 @@ namespace BatteryWidget
         /// <summary>For this long it is there without a game too.</summary>
         public void Show(int seconds) { _showUntil = DateTime.UtcNow.AddSeconds(seconds); if (_thread == null) Start(); else _wake.Set(); }
         /// <summary>A setting; what it changes is there to be seen for a moment.</summary>
-        public void Set(string key, object v) { C[key] = v; C.Save(); if (key == "on" && !On) { _showUntil = DateTime.MinValue; _wake.Set(); } else Show(8); }
+        public void Set(string key, object v) { C[key] = v; C.Save(); if (key == "on" && !On) { Done(); _showUntil = DateTime.MinValue; _wake.Set(); } else Show(8); }
 
         // ---- who is in front --------------------------------------------------------------------------------
-        static Front Look()
+        static readonly uint Me = (uint)Process.GetCurrentProcess().Id;
+        static Front Look(IntPtr h)
         {
-            if (!Native.OnWindows) return null;
-            IntPtr h = Native.GetForegroundWindow(); if (h == IntPtr.Zero) return null;
-            uint pid; Native.GetWindowThreadProcessId(h, out pid); if (pid == 0 || pid == (uint)Process.GetCurrentProcess().Id) return null;
+            if (!Native.OnWindows || h == IntPtr.Zero) return null;
+            uint pid; Native.GetWindowThreadProcessId(h, out pid); if (pid == 0 || pid == Me) return null;
             RECT r; var p = new POINT(0, 0); if (!Win.GetClientRect(h, out r) || r.Width < 320 || r.Height < 240 || !Win.ClientToScreen(h, ref p)) return null;
-            var f = new Front { Pid = (int)pid, Area = new Rectangle(p.X, p.Y, r.Width, r.Height) }; var scr = Screen.FromRectangle(f.Area).Bounds;
+            var f = new Front { Wnd = h, Pid = (int)pid, Area = new Rectangle(p.X, p.Y, r.Width, r.Height) }; var scr = Screen.FromRectangle(f.Area).Bounds;
             f.Full = f.Area.Left <= scr.Left && f.Area.Top <= scr.Top && f.Area.Right >= scr.Right && f.Area.Bottom >= scr.Bottom;
             int state; f.Exclusive = f.Full && Native.SHQueryUserNotificationState(out state) == 0 && state == 3;
             IntPtr proc = Win.OpenProcess(0x1000, false, pid);              // only its name: what every program may ask
@@ -254,9 +302,23 @@ namespace BatteryWidget
             return _known;
         }
 
+        /// <summary>Can the place of the overlay be seen, or does another window lie over the game there? This program's own windows, the taskbar and the Start menu don't count.</summary>
+        static bool Seen(Front g, Rectangle spot)
+        {
+            if (!g.Area.IntersectsWith(spot)) return true;                  // it was put next to the game, on another screen say
+            IntPtr game = DeskNative.GetAncestor(g.Wnd, 2); int covered = 0, n = 0;
+            foreach (var p in new[] { new Point(spot.Left + 4, spot.Top + 4), new Point(spot.Right - 4, spot.Top + 4), new Point(spot.Left + spot.Width / 2, spot.Top + spot.Height / 2), new Point(spot.Left + 4, spot.Bottom - 4), new Point(spot.Right - 4, spot.Bottom - 4) })
+            {
+                if (!g.Area.Contains(p)) continue; n++; IntPtr h = DeskNative.GetAncestor(DeskNative.WindowFromPoint(new POINT(p.X, p.Y)), 2); if (h == game || h == IntPtr.Zero || WinUtil.InTaskbar(h)) continue;
+                uint pid; Native.GetWindowThreadProcessId(h, out pid); if (pid != Me && pid != (uint)g.Pid) covered++;
+            }
+            return covered * 2 <= n;
+        }
+
         // ---- the work ---------------------------------------------------------------------------------------
         static readonly HashSet<string> Need = new HashSet<string> { "lhm:/amdcpu/0/", "lhm:/intelcpu/0/" }, NeedGpu = new HashSet<string> { "lhm:/amdcpu/0/", "lhm:/intelcpu/0/", "lhm:/gpu-amd/0/", "lhm:/gpu-amd/1/", "lhm:/gpu-intel/0/", "lhm:/gpu-nvidia/0/" };
 
+        Front _game; Rectangle _spot; volatile bool _moving; Rectangle _base;
         void Loop()
         {
             int shown = 0; DateTime lastMaybe = DateTime.MinValue, tryFrames = DateTime.MinValue;
@@ -264,9 +326,10 @@ namespace BatteryWidget
             {
                 try
                 {
-                    bool demo = _showUntil > DateTime.UtcNow; if (!On && !demo) break;
-                    var f = Look(); bool known = f != null && Games.Known(f.Path, KnownGames()); var yes = C.Strings("yes"); bool maybe = On && Games.Maybe(f, known, yes, C.Strings("no")); var now = DateTime.UtcNow;
-                    if (maybe || demo)
+                    bool demo = _moving || _showUntil > DateTime.UtcNow; if (!On && !demo) break;
+                    var f = Look(Native.OnWindows ? Native.GetForegroundWindow() : IntPtr.Zero); bool known = f != null && Games.Known(f.Path, KnownGames()); var yes = C.Strings("yes"); var never = C.Strings("no"); bool maybe = On && Games.Maybe(f, known, yes, never); var now = DateTime.UtcNow;
+                    var behind = On && C.Bool("stay", true) ? Behind(never) : null;
+                    if (maybe || behind != null || demo)
                     {
                         lastMaybe = now; if (!_frames.On && now >= tryFrames && C.Bool("fps", true) && !_frames.Start()) tryFrames = now.AddSeconds(60);
                         _hub.Also = Card() == null ? NeedGpu : Need;       // (stays until the overlay is switched off: finding the sensors anew would take its time at the start of every game)
@@ -275,12 +338,14 @@ namespace BatteryWidget
                     else if (_frames.On && (now - lastMaybe).TotalSeconds > 30) _frames.Dispose();
                     double low = 0; double? fps = f != null && _frames.On ? _frames.Counter.Fps(f.Pid, Stopwatch.GetTimestamp(), out low) : null;
                     bool show = maybe && (shown == f.Pid || Games.Is(f, known, yes.Contains(f.Exe.ToLowerInvariant()), _frames.On, fps));
+                    // Another window is in front: the game that was there before can still be seen, next to it or on another screen.
+                    if (show) _game = f; else if (behind != null) { f = behind; fps = _frames.On ? _frames.Counter.Fps(f.Pid, Stopwatch.GetTimestamp(), out low) : null; show = _spot.IsEmpty || Seen(f, _spot); }
                     shown = show ? f.Pid : 0; if (show) Last = f.Exe;
                     if (show || demo)
                     {
                         var area = show ? f.Area : Screen.PrimaryScreen.Bounds;
                         var vals = Values(); var graph = show ? (_frames.On ? _frames.Counter.Graph(f.Pid) : null) : Made();
-                        _suite.OnUi(() => { if (_stop) return; if (_window == null) _window = new OverlayWindow(); using (var bmp = OvLooks.Draw(Design, Rows(vals, show ? fps : 144, show ? low : 112), Height(area), Plate, graph)) _window.Put(bmp, Corner(area, bmp.Size)); });
+                        _suite.OnUi(() => Paint(area, Rows(vals, show ? fps : 144, show ? low : 112), graph));
                     }
                     else _suite.OnUi(() => _window?.Hide());
                     _wake.WaitOne(show || demo ? Math.Max(250, C.Int("every", 1000)) : 1000);
@@ -289,11 +354,57 @@ namespace BatteryWidget
             }
             _hub.Also = null; _frames.Dispose(); _suite.OnUi(() => _window?.Hide()); _thread = null;
         }
+        /// <summary>The game that was in front before: null when it was closed, is minimised, or isn't wanted any more.</summary>
+        Front Behind(List<string> never)
+        {
+            var g = _game; if (g == null) return null; uint pid; Native.GetWindowThreadProcessId(g.Wnd, out pid); if (pid != (uint)g.Pid || never.Contains(g.Exe.ToLowerInvariant())) { _game = null; return null; }
+            if (!Native.IsWindowVisible(g.Wnd) || PinNative.IsIconic(g.Wnd)) return null; return Look(g.Wnd);
+        }
+
+        void Paint(Rectangle area, List<OvRow> rows, double[] graph)
+        {
+            if (_stop) return; _base = area; if (_window == null) { _window = new OverlayWindow(); _window.Dropped += Dropped; }
+            using (var bmp = OvLooks.Draw(Design, rows, Height(area), Plate, graph))
+            {
+                var at = Spot(area, bmp.Size); bool start = _moving && !_window.Moving; if (_window.Moving != _moving) _window.MoveMode(_moving);
+                if (!_moving) { _spot = new Rectangle(at, bmp.Size); _window.Put(bmp, at); return; }
+                var t = _suite?.Battery?.MenuTheme; using (var b = _window.Framed(bmp, t != null ? Color.FromArgb(255, t.Accent) : OvPaint.Cpu2, start ? at : _window.Inner.Location)) _window.Put(b, at, !start);
+            }
+        }
+
+        // ---- putting it somewhere with the mouse --------------------------------------------------------------
+        /// <summary>It can be dragged until "Done" (or a double click, or a right-click on it).</summary>
+        public void MoveIt() { _moving = true; _moved = DateTime.UtcNow; WatchMove(); if (_thread == null) Start(); else _wake.Set(); }
+        DateTime _moved; void WatchMove() => WidgetWindow.Later(5000, () => { if (!_moving) return; if ((DateTime.UtcNow - _moved).TotalSeconds > 120) Done(); else WatchMove(); });      // forgotten: it doesn't stay in the way of the mouse
+        void Done() { if (!_moving) return; _moving = false; _showUntil = DateTime.UtcNow.AddSeconds(4); _wake.Set(); }
+        void Dropped(bool done)
+        {
+            if (!_moving || _window == null) return; _moved = DateTime.UtcNow; Keep(_window.Inner, _base); if (done) Done(); else _wake.Set();
+        }
+        /// <summary>Remembers the place: as a part of the game's window (or the main screen), so that it is right in every size; or of another screen, if it was put there.</summary>
+        public void Keep(Rectangle r, Rectangle area)
+        {
+            var mid = new Point(r.Left + r.Width / 2, r.Top + r.Height / 2); string screen = ""; if (!area.Contains(mid)) { var s = Screen.FromPoint(mid); area = s.Bounds; screen = s.DeviceName; }
+            Func<int, int, int, double> part = (at, from, room) => room <= 0 ? 0 : Math.Max(0, Math.Min(1, Math.Round((at - from) / (double)room, 5)));
+            C["corner"] = "free"; C["screen"] = screen; C["x"] = part(r.Left, area.Left, area.Width - r.Width); C["y"] = part(r.Top, area.Top, area.Height - r.Height); C.Save();
+        }
+        /// <summary>How far to move it so that it lies at an edge or in the middle of the screen, when it is close to that.</summary>
+        public static Point Snap(Rectangle scr, Rectangle r, int near, int margin)
+        {
+            Func<int[], int> best = l => { int b = l.OrderBy(Math.Abs).First(); return Math.Abs(b) <= near ? b : 0; };
+            return new Point(best(new[] { scr.Left + margin - r.Left, scr.Right - margin - r.Right, scr.Left + (scr.Width - r.Width) / 2 - r.Left }), best(new[] { scr.Top + margin - r.Top, scr.Bottom - margin - r.Bottom, scr.Top + (scr.Height - r.Height) / 2 - r.Top }));
+        }
 
         /// <summary>Something to show while there is no game.</summary>
         static double[] Made() { var r = new Random(4); return Enumerable.Range(0, 80).Select(i => 6.9 + r.NextDouble() * 0.9 + (i == 22 ? 6 : i == 57 ? 3.5 : 0)).ToArray(); }
 
         float Height(Rectangle area) => (float)Math.Round(Math.Max(13, Math.Max(area.Height, Screen.FromRectangle(area).Bounds.Height * 0.6) * 15 / 1600.0) * C.Num("size", 1));
+        /// <summary>Where it goes: a corner of the game, or the place it was put.</summary>
+        public Point Spot(Rectangle a, Size s)
+        {
+            if (C.Str("corner", "tl") != "free") return Corner(a, s); string name = C.Str("screen", ""); var other = name == "" ? null : Screen.AllScreens.FirstOrDefault(x => x.DeviceName == name); if (other != null) a = other.Bounds;
+            return new Point(a.Left + (int)Math.Round(C.Num("x", 0) * Math.Max(0, a.Width - s.Width)), a.Top + (int)Math.Round(C.Num("y", 0) * Math.Max(0, a.Height - s.Height)));
+        }
         public Point Corner(Rectangle a, Size s)
         {
             int m = C.Int("margin", 6); string c = C.Str("corner", "tl");
@@ -373,28 +484,31 @@ namespace BatteryWidget
         }
 
         // ---- the menu ---------------------------------------------------------------------------------------
-        public void Menu(ToolStripItemCollection it, Theme t)
+        /// <summary>The same shape as the widgets' menus.</summary>
+        public void Menu(ToolStripItemCollection mi, Theme t)
         {
-            var m = Menus.Sub(it, "In-game overlay", t); var mi = m.DropDownItems;
             Menus.Item(mi, "Show it in games", () => Set("on", !On), On);
             Menus.Item(mi, "Show it now for 10 seconds", () => Show(10));
+            Menus.Item(mi, "Move it with the mouse…", MoveIt);
             if (Native.OnWindows && !Native.IsAdmin) Menus.Item(mi, "For FPS and CPU temperature: run as administrator…", () => _suite.EnableAdmin());
             else if (On && Native.OnWindows && !Pawn.Installed) Menus.Item(mi, "No CPU temperature: the PawnIO driver is missing", null, null, false);
             else if (On && _frames.Trouble != "" && _frames.Trouble != "off") Menus.Item(mi, "No FPS: " + _frames.Trouble, null, null, false);
             Menus.Sep(mi);
-            var de = Menus.Sub(mi, "Design", t).DropDownItems; foreach (var x0 in OvLooks.All) { var x = x0; Menus.Item(de, x[1], () => { C["plate"] = null; Set("design", x[0]); }, Design == x[0]); }
-            Menus.Item(mi, "Names…", () => { using (var f = new OverlayNames(t, this)) f.ShowDialog(); });
             Action<ToolStripItemCollection, string, string, bool> tick = (p, text, key, def) => Menus.Item(p, text, () => Set(key, !C.Bool(key, def)), C.Bool(key, def));
-            var li = Menus.Sub(mi, "Lines", t).DropDownItems; tick(li, "CPU", "cpu", true); tick(li, "Graphics card", "gpu", true); tick(li, "Graphics memory", "vram", false); tick(li, "Memory", "ram", false); tick(li, "FPS", "fps", true); tick(li, "FPS: also the slowest 1 %", "low", false);
-            var va = Menus.Sub(mi, "Values", t).DropDownItems; tick(va, "Temperature", "temp", true); tick(va, "Load", "load", true); tick(va, "Clock", "clock", true); tick(va, "Watts", "watts", true);
-            var co = Menus.Sub(mi, "Place", t).DropDownItems; foreach (var x0 in new[] { new[] { "tl", "Top left" }, new[] { "tc", "Top middle" }, new[] { "tr", "Top right" }, new[] { "bl", "Bottom left" }, new[] { "bc", "Bottom middle" }, new[] { "br", "Bottom right" } }) { var x = x0; Menus.Item(co, x[1], () => Set("corner", x[0]), C.Str("corner", "tl") == x[0]); }
-            var si = Menus.Sub(mi, "Size", t).DropDownItems; foreach (var z0 in new[] { 0.8, 1.0, 1.25, 1.5, 2.0 }) { double z = z0; Menus.Item(si, Math.Round(z * 100) + "%", () => Set("size", z), Math.Abs(C.Num("size", 1) - z) < 0.01); }
-            var cl = Menus.Sub(mi, "Colors", t).DropDownItems; foreach (var x0 in new[] { new[] { "classic", "The design's own" }, new[] { "heat", "By heat: green, yellow, red" }, new[] { "theme", "The widget's theme" }, new[] { "white", "White" } }) { var x = x0; Menus.Item(cl, x[1], () => Set("colors", x[0]), C.Str("colors", "classic") == x[0]); }
-            Menus.Item(mi, "Dark plate behind it", () => Set("plate", !Plate), Plate);
-            var ev = Menus.Sub(mi, "New values every", t).DropDownItems; foreach (var x0 in new[] { 500, 1000, 2000 }) { int x = x0; Menus.Item(ev, x == 500 ? "half second" : x == 1000 ? "second" : "2 seconds", () => Set("every", x), C.Int("every", 1000) == x); }
-            var no = C.Strings("no"); if (Last != "" || no.Count > 0) Menus.Sep(mi);
-            if (Last != "") { string l = Last; Menus.Item(mi, "Never in " + l, () => { var s = C.Strings("no"); s.Add(l.ToLowerInvariant()); C.SetStrings("no", s.Distinct()); Last = ""; Set("on", On); }); }
-            foreach (var n0 in no) { string n = n0; Menus.Item(mi, "Not in " + n + " (click: show it there again)", () => { C.SetStrings("no", C.Strings("no").Where(x => x != n)); Set("on", On); }, true); }
+            var li = Menus.Sub(mi, "What it shows", t).DropDownItems; tick(li, "CPU", "cpu", true); tick(li, "Graphics card", "gpu", true); tick(li, "Graphics memory", "vram", false); tick(li, "Memory", "ram", false); tick(li, "FPS", "fps", true); tick(li, "FPS: also the slowest 1 %", "low", false);
+            Menus.Sep(li); tick(li, "Temperature", "temp", true); tick(li, "Load", "load", true); tick(li, "Clock", "clock", true); tick(li, "Watts", "watts", true);
+            Menus.Item(mi, "Names…", () => { using (var f = new OverlayNames(t, this)) f.ShowDialog(); });
+            var ev = Menus.Sub(mi, "Check every", t).DropDownItems; foreach (var x0 in new[] { 500, 1000, 2000 }) { int x = x0; Menus.Item(ev, x == 500 ? "half second" : x == 1000 ? "second" : "2 seconds", () => Set("every", x), C.Int("every", 1000) == x); }
+            var ga = Menus.Sub(mi, "Games", t).DropDownItems; tick(ga, "Keep it when I click outside the game", "stay", true); var no = C.Strings("no"); if (Last != "" || no.Count > 0) Menus.Sep(ga);
+            if (Last != "") { string l = Last; Menus.Item(ga, "Never in " + l, () => { var s = C.Strings("no"); s.Add(l.ToLowerInvariant()); C.SetStrings("no", s.Distinct()); Last = ""; _game = null; Set("on", On); }); }
+            foreach (var n0 in no) { string n = n0; Menus.Item(ga, "Not in " + n + " (click: show it there again)", () => { C.SetStrings("no", C.Strings("no").Where(x => x != n)); Set("on", On); }, true); }
+            Menus.Sep(mi);
+            var lo = Menus.Sub(mi, "Look", t).DropDownItems; var de = Menus.Sub(lo, "Style", t).DropDownItems; foreach (var x0 in OvLooks.All) { var x = x0; Menus.Item(de, x[1], () => { C["plate"] = null; Set("design", x[0]); }, Design == x[0]); }
+            var cl = Menus.Sub(lo, "Colors", t).DropDownItems; foreach (var x0 in new[] { new[] { "classic", "The style's own" }, new[] { "heat", "By heat: green, yellow, red" }, new[] { "theme", "The widgets' theme" }, new[] { "white", "White" } }) { var x = x0; Menus.Item(cl, x[1], () => Set("colors", x[0]), C.Str("colors", "classic") == x[0]); }
+            Menus.Sep(lo); Menus.Item(lo, "Background", () => Set("plate", !Plate), Plate); Menus.Sep(lo);
+            var si = Menus.Sub(lo, "Size", t).DropDownItems; foreach (var z0 in new[] { 0.8, 1.0, 1.25, 1.5, 2.0 }) { double z = z0; Menus.Item(si, Math.Round(z * 100) + "%", () => Set("size", z), Math.Abs(C.Num("size", 1) - z) < 0.01); }
+            string here = C.Str("corner", "tl"); var co = Menus.Sub(mi, "Position", t).DropDownItems; foreach (var x0 in new[] { new[] { "tl", "Top left" }, new[] { "tc", "Top middle" }, new[] { "tr", "Top right" }, new[] { "bl", "Bottom left" }, new[] { "bc", "Bottom middle" }, new[] { "br", "Bottom right" } }) { var x = x0; Menus.Item(co, x[1], () => Set("corner", x[0]), here == x[0]); }
+            Menus.Sep(co); Menus.Item(co, "Anywhere: move it with the mouse…", MoveIt, here == "free");
         }
 
         public void Dispose()

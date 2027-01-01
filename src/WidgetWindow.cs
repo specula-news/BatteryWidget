@@ -12,7 +12,7 @@ namespace BatteryWidget
 {
     public class Cell { public RectangleF R; public string Key, Kind, Tip; public object Item; }
 
-    public abstract class WidgetWindow : Form
+    public abstract partial class WidgetWindow : Form
     {
         public Cfg C;
         public Suite Suite;
@@ -59,13 +59,6 @@ namespace BatteryWidget
         {
             float lim = (Tb?.Thickness ?? 48) * 0.3f / Dpi;
             C["tb_cross"] = px == 0 ? 0 : Math.Max(-lim, Math.Min(lim, (float)C.Num("tb_cross", 0) + px)); Save(); Render();
-        }
-        public void CrossItems(ToolStripItemCollection pi)
-        {
-            Menus.Item(pi, "Move up a little", () => Nudge(Tb != null && !Tb.Horizontal ? -2 : -2));
-            Menus.Item(pi, "Move down a little", () => Nudge(2));
-            Menus.Item(pi, "Center vertically", () => Nudge(0), Math.Abs(C.Num("tb_cross", 0)) < 0.1);
-            Menus.Item(pi, "Drag the handle up out of the taskbar to put it on the desktop", null, null, false);
         }
         public virtual float VisualRadius => 16 * S;
         public Point Pos => new Point(_x, _y);
@@ -159,7 +152,6 @@ namespace BatteryWidget
         /// <summary>Fill Cells / MoonRect / GripRect and return the size.</summary>
         protected abstract SizeF DoLayout(Graphics g);
         protected abstract void DoPaint(Graphics g);
-        public abstract void FillMenu(ContextMenuStrip menu, bool common);
         protected virtual void OnScanClicked() { }
         protected virtual void OnCellClick(Cell c) { }
         protected virtual void OnReorder(string key, int index) { }
@@ -852,16 +844,16 @@ namespace BatteryWidget
                         e.Graphics.DrawString(e.Text, e.TextFont, b, e.TextRectangle, f);
                     return;
                 }
-                bool sel = e.Item.Selected && e.Item.Enabled;
-                Color on = t.Accent.GetBrightness() > 0.6f ? Color.Black : Color.White;
-                e.TextColor = !e.Item.Enabled ? Menus.Solid(t, t.Sub) : sel ? on : Color.FromArgb(255, t.Text);
+                e.TextColor = !e.Item.Enabled ? Menus.Solid(t, t.Sub) : Lit(e.Item) ? On : Color.FromArgb(255, t.Text);
                 base.OnRenderItemText(e);
             }
-            protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Menus.Solid(t, t.Sub); base.OnRenderArrow(e); }
+            Color On => t.Accent.GetBrightness() > 0.6f ? Color.Black : Color.White;                     // on the line under the mouse, which is filled with the accent color
+            bool Lit(ToolStripItem i) => !t.Glass && i != null && i.Selected && i.Enabled;
+            protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Lit(e.Item) ? On : Menus.Solid(t, t.Sub); base.OnRenderArrow(e); }
             protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
             {
                 var r = e.ImageRectangle;
-                using (var p = new Pen(Color.FromArgb(255, t.Accent), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var p = new Pen(Lit(e.Item) ? On : Color.FromArgb(255, t.Accent), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     e.Graphics.DrawLines(p, new[] { new PointF(r.Left + r.Width * 0.2f, r.Top + r.Height * 0.52f), new PointF(r.Left + r.Width * 0.42f, r.Top + r.Height * 0.74f),
@@ -966,6 +958,11 @@ namespace BatteryWidget
             it.DropDownOpened += (s, e) => StayHere(it);
             parent.Add(it);
             return it;
+        }
+        /// <summary>A submenu that is made when it is opened.</summary>
+        public static LazyItem Lazy(ToolStripItemCollection parent, string text, Theme t, Action<ToolStripItemCollection> fill)
+        {
+            var it = new LazyItem(text, fill); Style(it.DropDown, t); it.DropDownOpening += (s, e) => Side(it); it.DropDownOpened += (s, e) => StayHere(it); parent.Add(it); return it;
         }
         public static void Sep(ToolStripItemCollection parent) => parent.Add(new ToolStripSeparator());
     }

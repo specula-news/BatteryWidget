@@ -351,7 +351,7 @@ namespace BatteryWidget
             var wx = new CheckBox { Text = "Weather – sends the chosen place to Open-Meteo; automatic location uses your IP address (ipwho.is)", Checked = s.Cfg.Bool("show_weather"), AutoSize = true, ForeColor = ForeColor, MaximumSize = new Size(470, 0), Margin = new Padding(0, 10, 0, 4) };
             var up = new CheckBox { Text = "Look for updates at start – asks GitHub for the newest version", Checked = s.Cfg.Bool("update_check", true), AutoSize = true, ForeColor = ForeColor, MaximumSize = new Size(470, 0) };
             root.Controls.Add(wx); root.Controls.Add(up);
-            root.Controls.Add(Lbl("You start with the battery widget alone. System monitor, weather and the rest: right-click it → Widgets, any time. Full details: Code signing policy on the project's GitHub page.", true));
+            root.Controls.Add(Lbl("You start with the battery widget alone. System monitor, weather and the rest: right-click it → Other widgets, any time. Full details: Code signing policy on the project's GitHub page.", true));
             var ok = Btn("Continue", true);
             var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft }; bar.Controls.Add(ok);
             root.Controls.Add(bar); Controls.Add(root);

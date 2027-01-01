@@ -231,35 +231,26 @@ namespace BatteryWidget
 
         // ---- menu ----------------------------------------------------------------------------------
         public Bitmap MenuIcon(int icon, Theme t) => BinIcons.Preview(icon, Color.FromArgb(255, OwnColor ?? t.Text), Color.FromArgb(255, Content));
-        public void IconItems(ToolStripItemCollection it, Theme t)
-        {
-            for (int i = 0; i < BinIcons.Names.Length; i++) { int v = i; Menus.Item(it, BinIcons.Names[i] + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, MenuIcon(v, t)); }
-        }
 
-        protected override void Settings(ToolStripItemCollection it, Theme t)
+        // ---- the menu ----------------------------------------------------------------------------------------
+        protected override string LabelsText => "Number and size";
+        protected override void Actions(ToolStripItemCollection it, Theme t)
         {
-            bool ask = C.Bool("ask", true);
-            Menus.Item(it, "Ask before emptying", () => Set("ask", !ask), ask);
-            LookMenus(it, t, () => IconItems(Menus.Sub(it, "Icon", t).DropDownItems, t), "Show number and size");
+            if (Brief) return;
+            Menus.Item(it, "Recycle Bin · " + (State.Full ? State.Count + ", " + State.Size : State.Count.ToLowerInvariant()), null, null, false);
+            Menus.Item(it, "Empty", EmptyBin, null, (State.Full || !State.Known) && !_busy); Menus.Item(it, "Open", OpenBin);
         }
-
+        protected override void Shows(ToolStripItemCollection it, Theme t) { bool ask = C.Bool("ask", true); Menus.Item(it, "Ask before emptying", () => Set("ask", !ask), ask); }
+        protected override void Colors(ToolStripItemCollection it, Theme t)
+        {
+            var ic = Menus.Sub(it, "Icon", t).DropDownItems; for (int i = 0; i < BinIcons.Names.Length; i++) { int v = i; Menus.Item(ic, BinIcons.Names[i] + (IconNo == v ? "   ✓" : ""), () => Set("icon", v), null, true, MenuIcon(v, t)); }
+            base.Colors(it, t);
+        }
         /// <summary>A right-click on the bin: the two things you do with it, and the menu with everything else.</summary>
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
-            var t = MenuTheme; var it = menu.Items; bool ask = C.Bool("ask", true);
-            if (common)
-            {
-                Menus.Item(it, "Empty", EmptyBin, null, (State.Full || !State.Known) && !_busy);
-                Menus.Item(it, "Open", OpenBin);
-                MenuSub(it, t);
-                return;
-            }
-            Menus.Item(it, "Recycle Bin · " + (State.Full ? State.Count + ", " + State.Size : State.Count.ToLowerInvariant()), null, null, false);
-            Menus.Sep(it);
-            Menus.Item(it, "Open Recycle Bin", OpenBin);
-            Menus.Item(it, ask ? "Empty Recycle Bin…" : "Empty Recycle Bin", EmptyBin, null, (State.Full || !State.Known) && !_busy);
-            Menus.Sep(it);
-            Settings(it, t);
+            if (!common) { base.FillMenu(menu, false); return; }
+            var t = MenuTheme; var it = menu.Items; Menus.Item(it, "Empty", EmptyBin, null, (State.Full || !State.Known) && !_busy); Menus.Item(it, "Open", OpenBin); MenuSub(it, t);
         }
     }
 }

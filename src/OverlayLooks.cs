@@ -193,7 +193,7 @@ namespace BatteryWidget
                         if (Plate) { using (var b = new LinearGradientBrush(new RectangleF(x0 - 1, y - 1, wide + 2, row + 2), Color.FromArgb(190, 8, 12, 18), Color.FromArgb(120, 8, 12, 18), 0f)) G.FillPolygon(b, shape); using (var p = new Pen(Color.FromArgb(90, r.Tint), Math.Max(1, H * 0.06f))) G.DrawPolygon(p, shape); }
                         using (var b = new SolidBrush(r.Tint)) G.FillPolygon(b, new[] { new PointF(x0, y + H * 0.6f), new PointF(x0 + H * 0.28f, y + H * 0.32f), new PointF(x0 + H * 0.28f, y + row), new PointF(x0, y + row) });
                     }
-                    float x = x0 + H * 0.95f, b0 = y + row / 2 + H * 0.475f; L(r.Label, 0.95f, r.Name, x, b0); x += names + H * 0.6f;
+                    float x = x0 + H * 0.95f, b0 = y + row / 2 + H * 0.475f; L(r.Label.ToUpperInvariant(), 0.95f, r.Name, x, b0); x += names + H * 0.6f;
                     if (bars)
                     {
                         var load = r["load"];

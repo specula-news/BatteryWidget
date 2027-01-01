@@ -517,10 +517,14 @@ namespace BatteryWidget
 
         void SetLook(string look) { Set("tb_look", look); }
 
-        public override void FillMenu(ContextMenuStrip menu, bool common)
+        // ---- the menu ----------------------------------------------------------------------------------------
+        protected override void Change(string key, object value) => Set(key, value);
+        protected override Action AccentPicker => () => PickColor("accent", Pal.Accent);
+        protected override bool CanFloat => true;
+        protected override string Sortable => "a device";
+
+        protected override void Actions(ToolStripItemCollection it, Theme t)
         {
-            var t = MenuTheme;
-            var it = menu.Items;
             if (MenuCell?.Item is Reading clicked && clicked.Kind != "__scan__")
             {
                 string app = AppName(clicked);
@@ -528,48 +532,15 @@ namespace BatteryWidget
                 Menus.Item(it, "Choose app for " + clicked.Name + "…", () => OpenApp(clicked, true));
                 Menus.Sep(it);
             }
-            Menus.Item(it, $"Battery Widget {Program.Version}", null, null, false);
-            Menus.Sep(it);
-            Menus.Item(it, "Find devices…", OpenScanner);
             Menus.Item(it, "Refresh now", RefreshNow);
-            Menus.Sep(it);
-            var mode = Menus.Sub(it, "Show as", t);
-            Menus.Item(mode.DropDownItems, "Desktop widget", () => SetMode("desktop"), !TaskbarMode);
-            Menus.Item(mode.DropDownItems, "On the taskbar", () => SetMode("taskbar"), TaskbarMode);
-            ThemeMenu(it, t, true);
-            var look = Menus.Sub(it, "Look", t);
-            var li = look.DropDownItems;
-            if (!TaskbarMode)
-            {
-                bool horiz = C.Str("layout", "horizontal") != "vertical";
-                Menus.Item(li, "Horizontal", () => Set("layout", "horizontal"), horiz);
-                Menus.Item(li, "Vertical", () => Set("layout", "vertical"), !horiz);
-                Menus.Sep(li);
-                Menus.Item(li, "Show names", () => Set("show_names", !C.Bool("show_names")), C.Bool("show_names"));
-                Menus.Item(li, "Background", () => Set("background", !C.Bool("background", true)), C.Bool("background", true));
-                Menus.Item(li, "Blend with the wallpaper (frosted glass)", () => Set("blend", !C.Bool("blend")), C.Bool("blend"));
-            }
-            else
-            {
-                foreach (var lk in Looks) { string k = lk[0]; Menus.Item(li, lk[1], () => SetLook(k), C.Str("tb_look", "rings") == k, k == "rings" || Tb == null || Tb.Horizontal); }
-                Menus.Sep(li);
-                Menus.Item(li, "Background", () => Set("tb_background", !C.Bool("tb_background")), C.Bool("tb_background"));
-            }
-            Menus.Item(li, "Screen button (screen-off timer)", () => Set("show_moon", !C.Bool("show_moon", true)), C.Bool("show_moon", true));
-            SizeOpacity(li, t);
-            PositionMenu(it, t);
-            var scr = Menus.Sub(it, "Screen off after", t);
-            FillScreenMenu(scr.DropDownItems);
-            Menus.Sep(it);
-            var up = Menus.Sub(it, "Updates and alerts", t);
-            foreach (var p in new[] { new[] { "30", "Every 30 seconds" }, new[] { "60", "Every minute" }, new[] { "300", "Every 5 minutes" }, new[] { "600", "Every 10 minutes" } })
-            { int v = int.Parse(p[0]); Menus.Item(up.DropDownItems, p[1], () => { Set("interval_s", v, false); RefreshNow(); }, C.Int("interval_s", 60) == v); }
-            Menus.Sep(up.DropDownItems);
-            Menus.Item(up.DropDownItems, "Low battery notifications", () => Set("notify", !C.Bool("notify", true), false), C.Bool("notify", true));
-            var thr = Menus.Sub(up.DropDownItems, "Warn at", t);
-            foreach (var v0 in new[] { 5, 10, 15, 20, 25, 30 }) { int v = v0; Menus.Item(thr.DropDownItems, v + "%", () => Set("low_threshold", v), C.Int("low_threshold", 15) == v); }
-            var dev = Menus.Sub(it, "Devices", t);
-            var known = C.Dict("known");
+            FillScreenMenu(Menus.Sub(it, "Screen off after", t).DropDownItems);
+        }
+
+        protected override void Shows(ToolStripItemCollection it, Theme t)
+        {
+            var di = Menus.Sub(it, "Devices", t).DropDownItems; var known = C.Dict("known");
+            Menus.Item(di, known.Count > 0 ? "Find, rename, change icons…" : "Find devices…", OpenScanner);
+            Menus.Sep(di);
             if (known.Count > 0)
             {
                 var hidden = new HashSet<string>(C.Strings("hidden"));
@@ -577,42 +548,45 @@ namespace BatteryWidget
                 {
                     string key = kv.Key;
                     string name = Cfg.S(Cfg.SubDict(C.Dict("overrides"), key), "name") ?? Cfg.S(kv.Value as Dictionary<string, object>, "name", key);
-                    Menus.Item(dev.DropDownItems, name, () => ToggleHidden(key), !hidden.Contains(key));
+                    Menus.Item(di, name, () => ToggleHidden(key), !hidden.Contains(key));
                 }
-                Menus.Sep(dev.DropDownItems);
-                Menus.Item(dev.DropDownItems, "Rename and change icons…", OpenScanner);
-                Menus.Item(dev.DropDownItems, "Reset order", () => { C.SetStrings("order", new string[0]); Save(); OnReadings(Last); });
-                Menus.Item(dev.DropDownItems, "Forget offline devices", ForgetOffline);
+                Menus.Sep(di);
+                Menus.Item(di, "Reset order", () => { C.SetStrings("order", new string[0]); Save(); OnReadings(Last); });
+                Menus.Item(di, "Forget offline devices", ForgetOffline);
             }
-            else Menus.Item(dev.DropDownItems, "No devices yet – Find devices…", OpenScanner);
-            var src = Menus.Sub(it, "Data sources", t);
-            var on = C.Dict("providers");
+            var up = Menus.Sub(di, "Check every", t).DropDownItems;
+            foreach (var p in new[] { new[] { "30", "30 seconds" }, new[] { "60", "minute" }, new[] { "300", "5 minutes" }, new[] { "600", "10 minutes" } })
+            { int v = int.Parse(p[0]); Menus.Item(up, p[1], () => { Set("interval_s", v, false); RefreshNow(); }, C.Int("interval_s", 60) == v); }
+            var src = Menus.Sub(di, "Where the values come from", t).DropDownItems; var on = C.Dict("providers");
             if (Poller != null)
                 foreach (var p in Poller.Providers)
                 {
                     var pid = p.Id;
                     bool en = !(on.TryGetValue(pid, out var v) && v is bool b && !b);
-                    var mi = Menus.Item(src.DropDownItems, p.Label + (en && p.Error != null ? "  ⚠" : ""), () => { on[pid] = !(on.TryGetValue(pid, out var vv) && vv is bool bb && !bb) ? false : true; Save(); RefreshNow(); }, en);
+                    var mi = Menus.Item(src, p.Label + (en && p.Error != null ? "  ⚠" : ""), () => { on[pid] = !(on.TryGetValue(pid, out var vv) && vv is bool bb && !bb) ? false : true; Save(); RefreshNow(); }, en);
                     if (p.Error != null) mi.ToolTipText = p.Error;
                 }
-            Menus.Sep(it);
-            if (common) Suite?.FillCommon(it, t);
+            var al = Menus.Sub(it, "Warnings", t).DropDownItems; bool tell = C.Bool("notify", true);
+            Menus.Item(al, "Tell me when a battery is low", () => Set("notify", !tell, false), tell); Menus.Sep(al);
+            foreach (var v0 in new[] { 5, 10, 15, 20, 25, 30 }) { int v = v0; Menus.Item(al, "Low is " + v + "%", () => Set("low_threshold", v), C.Int("low_threshold", 15) == v); }
         }
 
-        public void ThemeMenu(ToolStripItemCollection it, Theme t, bool deviceIcons)
+        protected override void Styles(ToolStripItemCollection it, Theme t)
         {
-            var th = Menus.Sub(it, "Theme", t);
-            foreach (var name in Themes.All.Keys)
-            {
-                string n = name;
-                Menus.Item(th.DropDownItems, n == "Auto" ? "Auto (follow Windows)" : n, () => Set("theme", n, false), C.Str("theme", "Dark") == n);
-            }
-            Menus.Sep(th.DropDownItems);
-            Suite?.LinkItem(th.DropDownItems);
-            Menus.Item(th.DropDownItems, "Custom accent color…", () => PickColor("accent", Pal.Accent));
-            if (!string.IsNullOrEmpty(C.Str("accent", ""))) Menus.Item(th.DropDownItems, "Reset accent color", () => Set("accent", null, false));
-            Menus.Sep(th.DropDownItems);
-            var ring = Menus.Sub(th.DropDownItems, "Ring color", t);
+            if (TaskbarMode) { foreach (var lk in Looks) { string k = lk[0]; Menus.Item(it, lk[1], () => SetLook(k), C.Str("tb_look", "rings") == k, k == "rings" || Tb == null || Tb.Horizontal); } return; }
+            bool horiz = C.Str("layout", "horizontal") != "vertical"; Menus.Item(it, "Horizontal", () => Set("layout", "horizontal"), horiz); Menus.Item(it, "Vertical", () => Set("layout", "vertical"), !horiz);
+        }
+
+        protected override void Parts(ToolStripItemCollection it, Theme t)
+        {
+            if (!TaskbarMode) Menus.Item(it, "Names", () => Set("show_names", !C.Bool("show_names")), C.Bool("show_names"));
+            Menus.Item(it, "Screen button (screen-off timer)", () => Set("show_moon", !C.Bool("show_moon", true)), C.Bool("show_moon", true));
+            Backgrounds(it);
+        }
+
+        protected override void Colors(ToolStripItemCollection it, Theme t)
+        {
+            var ring = Menus.Sub(it, "Ring color", t);
             string mode = C.Str("ring_mode", "level");
             Menus.Item(ring.DropDownItems, "By battery level (green / yellow / red)", () => Set("ring_mode", "level", false), mode == "level");
             Menus.Item(ring.DropDownItems, "Accent color", () => Set("ring_mode", "accent", false), mode == "accent");
@@ -623,7 +597,7 @@ namespace BatteryWidget
             Menus.Item(ring.DropDownItems, "Low battery is always red", null, null, false);
             var kc = C.Dict("kind_colors");
             var iv = C.Dict("icon_variants");
-            var col = Menus.Sub(th.DropDownItems, "Icon colors", t);
+            var col = Menus.Sub(it, "Icon colors", t);
             foreach (var k in Draw.ColorKinds)
             {
                 string kind = k[0];
@@ -633,9 +607,8 @@ namespace BatteryWidget
             }
             string sc = Cfg.S(kc, "screen"); var screenColor = sc != null ? Theme.C(sc) : Color.FromArgb(255, t.Text);
             Menus.Item(col.DropDownItems, "Screen button…", () => PickKindColor("screen"), null, true, Draw.Preview(false, "screen", (int)(Cfg.N(iv, "screen") ?? 0), screenColor));
-            if (Suite?.Bin != null) Menus.Item(col.DropDownItems, "Recycle bin…", Suite.Bin.PickColor, null, true, Suite.Bin.MenuIcon(Suite.Bin.IconNo, t));
             if (kc.Count > 0) { Menus.Sep(col.DropDownItems); Menus.Item(col.DropDownItems, "Reset icon colors", () => { kc.Clear(); Set("kind_colors", kc, false); }); }
-            var icons = Menus.Sub(th.DropDownItems, "Icons", t);
+            var icons = Menus.Sub(it, "Icons", t);
             foreach (var k in Draw.ColorKinds)
             {
                 string kind = k[0];
@@ -655,50 +628,7 @@ namespace BatteryWidget
                 int v = i; bool cur = (int)(Cfg.N(iv, "screen") ?? 0) == v;
                 Menus.Item(si.DropDownItems, Draw.ScreenIcons[i] + (cur ? "   ✓" : ""), () => { iv["screen"] = v; Set("icon_variants", iv, false); }, null, true, Draw.Preview(false, "screen", v, screenColor));
             }
-            if (Suite?.Bin != null) Suite.Bin.IconItems(Menus.Sub(icons.DropDownItems, "Recycle bin", t).DropDownItems, t);
-            Menus.Item(icons.DropDownItems, "Per device: Find devices…", OpenScanner);
-        }
-
-        public void SizeOpacity(ToolStripItemCollection li, Theme t)
-        {
-            var size = Menus.Sub(li, "Size", t);
-            foreach (var v0 in new[] { 0.8, 0.9, 1.0, 1.15, 1.3, 1.5 }) { double v = v0; Menus.Item(size.DropDownItems, Math.Round(v * 100) + "%", () => Set("scale", v), Math.Abs(C.Num("scale", 1) - v) < 0.01); }
-            var op = Menus.Sub(li, "Opacity", t);
-            foreach (var v0 in new[] { 1.0, 0.9, 0.8, 0.7, 0.6 }) { double v = v0; Menus.Item(op.DropDownItems, Math.Round(v * 100) + "%", () => { C["opacity"] = v; Save(); ApplyOpacity(); }, Math.Abs(C.Num("opacity", 1) - v) < 0.01); }
-        }
-
-        public void PositionMenu(ToolStripItemCollection it, Theme t)
-        {
-            var pos = Menus.Sub(it, "Position", t);
-            var pi = pos.DropDownItems;
-            if (TaskbarMode)
-            {
-                Menus.Item(pi, "Drag the handle (the line) to move it", null, null, false);
-                Menus.Item(pi, "Shift + drag a device to change the order", null, null, false);
-                Menus.Sep(pi);
-                Menus.Item(pi, "Inside the taskbar (recommended)", () => { if (!C.Bool("tb_embed", true)) { C["tb_embed"] = true; Save(); Suite?.RestartAll(); } }, C.Bool("tb_embed", true));
-                Menus.Item(pi, "Floating above the taskbar", () => { if (C.Bool("tb_embed", true)) { C["tb_embed"] = false; C["tb_again"] = 1; Save(); Suite?.RestartAll(); } }, !C.Bool("tb_embed", true));
-                Menus.Sep(pi);
-                Menus.Item(pi, "Move next to the tray", ResetTaskbarSpot);
-                CrossItems(pi);
-                if (!C.Bool("tb_embed", true)) Menus.Item(pi, "Hide during full-screen games and video", () => Set("tb_hide_fullscreen", !C.Bool("tb_hide_fullscreen", true), false), C.Bool("tb_hide_fullscreen", true));
-            }
-            else
-            {
-                Menus.Item(pi, "Drag anywhere to move · widgets snap together", null, null, false);
-                Menus.Item(pi, "Alt + drag moves one on its own · Shift + drag reorders", null, null, false);
-                Menus.Sep(pi);
-                foreach (var p in new[] { new[] { "wallpaper", "Part of the wallpaper (behind desktop icons)" }, new[] { "bottom", "On the desktop (behind windows)" }, new[] { "normal", "Normal" }, new[] { "top", "Always on top" } })
-                { string k = p[0]; Menus.Item(pi, p[1], () => { C["stacking"] = k; Save(); Suite?.RestartAll(); }, C.Str("stacking", "bottom") == k); }
-            }
-            Menus.Item(pi, "Lock position", () => Set("locked", !C.Bool("locked")), C.Bool("locked"));
-        }
-
-        public void SetMode(string mode)
-        {
-            if (C.Str("mode", "desktop") == mode) return;
-            C["mode"] = mode; C["tb_offset"] = null; Save();
-            Suite?.RestartAll();
+            Menus.Item(icons.DropDownItems, "For one device only…", OpenScanner);
         }
 
         bool PickColor(string key, Color cur)

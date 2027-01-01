@@ -118,7 +118,7 @@ namespace BatteryWidget
                     return "The last overclock (" + trial.Say() + ") was never kept: the PC or this program stopped while it was tried. The card runs at its standard clocks.";
                 }
                 if (Kept == null) return null;
-                if (Crashed) { Mark(false); C.Save(); return AtStart ? "The PC wasn't shut down properly the last time, so the overclock isn't used now. If it was a crash, use a little less. Tray icon › Overclock… sets it again." : null; }
+                if (Crashed) { Mark(false); C.Save(); return AtStart ? "The PC wasn't shut down properly the last time, so the overclock isn't used now. If it was a crash, use a little less. Tray icon › Tools › Overclock… sets it again." : null; }
                 if (!AtStart || Card == null) return null;
                 if (!Native.IsAdmin && _open == null) return "The overclock wasn't set: Battery Widget has to run as administrator for that.";
                 string no = Card.Set().Same(Kept) ? "" : Card.Apply(Kept); set = no == ""; if (set) Mark(true); C.Save();

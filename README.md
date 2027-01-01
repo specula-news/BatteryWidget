@@ -16,42 +16,49 @@ earlier (Python) version.
   SteelSeries Arctis 1/7/9/Pro Wireless and Arctis Nova 5/7/7+/Pro Wireless, Corsair Void/Virtuoso/HS headsets,
   Keychron mice, MCHOSE mice, any device using the standard HID battery report, and Bluetooth devices Windows knows the level of.
   G HUB and HeadsetControl are used if they happen to be there, but are never needed.
-- **System monitor** (off until you turn it on: right-click → *Widgets*) – CPU/GPU temperature, clock, load and power, fans, memory, drives and network (built-in
+- **System monitor** (off until you turn it on: right-click → *Other widgets*) – CPU/GPU temperature, clock, load and power, fans, memory, drives and network (built-in
   LibreHardwareMonitor 0.9.6, MPL-2.0). CPU and motherboard sensors need administrator rights (right-click →
-  *Run as administrator*) and the free PawnIO driver once (*Choose what to show…* → *Install PawnIO…*).
+  *Program and updates → Run as administrator*) and the free PawnIO driver once (*Choose what to show…* → *Install PawnIO…*).
   Only the hardware behind the values you chose is read, and drives at most twice a minute, so a sleeping drive isn't woken for nothing.
-  On the taskbar everything you chose is shown; fewer: right-click → *Look → Show on the taskbar*.
-
+  On the taskbar everything you chose is shown; fewer: right-click → *Show on the taskbar*.
 - **Weather** (off until you turn it on) – now, today and tomorrow; click the icon or the temperature for the next 24 hours and 7 days.
   Location: automatic (Windows' location service, else the IP address) or right-click → *Location → Set location…*.
   °C/°F, wind in m/s, km/h or mph. Forecast from Open-Meteo (free, no account).
 - **Screen-off timer** – the screen button; a pop-up confirms the new time.
 - **Recycle bin** – shows whether it is full. Click to open it, right-click for *Empty* and *Open*, drop files on it to throw them away.
-  Its icon goes with the ones in the battery widget. Six icons, *Lock position* and the other settings: right-click → *Menu*.
+  Six icons, *Lock position* and the other settings: right-click → *Menu*.
 - **Streaming** – a button that opens your own streaming page (hosted on Li'Server) to share the screen with friends. It is red
   while you stream. When somebody writes there, the message pops up in the corner and you can answer. Set-up: the page's address,
   your name and the browser; after that a click goes live. Downloaded from a Li'Server (its */releases/batterywidget/* page, or *Settings* on
   the streaming page), the button is there from the start and the address is filled in: Windows notes where a file came from, and the widget
-  reads that note once. It also takes the address of a streaming page that you have just copied. *Lock position* and the look: right-click → *Menu*. Off: right-click → *Hide this button*.
+  reads that note once. It also takes the address of a streaming page that you have just copied. *Lock position* and the look: right-click → *Menu*. Off: right-click → *Menu* → *Hide this widget*.
   *Stream to YouTube* in its menu opens the studio of that page, for its owner: chosen windows, each with its own sound, to your own
   channel. With *Follow my windows* there, the widget tells the studio which of the chosen windows is in front, and nothing else.
   When you press the button it asks which browser to use, if you have more than one; *Always use the one I pick*, or right-click →
-  *Browser*, makes it stay. Chrome and Edge stream best: Firefox can't use the graphics card for it.
+  *Menu → Browser*, makes it stay. Chrome and Edge stream best: Firefox can't use the graphics card for it.
   A right-click on the button starts or stops the stream; everything else is under *Menu*. *Stop stream* works for a page that was opened with the button:
   its note to the page is signed, so nobody else in the room can stop you.
   The browser's bar "… is sharing your screen" is taken away for that page, so that it isn't in the picture; off: right-click → *Menu* → *Remove the browser's sharing bar*.
-- **In-game overlay** (off until you turn it on: right-click → *In-game overlay → Show it in games*) – temperature, load, clock and watts of the processor
-  and the graphics card, memory and frames per second in a corner of the screen, only while a game is in front. Six designs, each with the
+- **In-game overlay** (off until you turn it on: right-click → *Other widgets → In-game overlay → Show it in games*) – temperature, load, clock and watts of the processor
+  and the graphics card, memory and frames per second over a game, and only there. Six designs, each with the
   same settings: lines, values, place, size, colors, plate, and your own names for the lines. It is a window of its own on top of the game:
-  nothing goes into the game, and clicks go through it. Frames per second (counted by Windows' event tracing) and the processor's temperature
+  nothing goes into the game, and clicks go through it.
+  Six places, or anywhere: *Move it with the mouse…* puts a frame around it; drag it, then press *Done*. It can be on another screen too. It stays when you click
+  outside the game, as long as the game can be seen there; off: *Games → Keep it when I click outside the game*. Frames per second (counted by Windows' event tracing) and the processor's temperature
   need administrator rights. Games that use the old exclusive full screen can hide it: choose *borderless* there.
-- **Overclock** (right-click → *Overclock…*, NVIDIA cards) – core and memory clock, power limit, temperature limit and fan, with presets.
+- **Overclock** (right-click → *Tools → Overclock…*, NVIDIA cards) – core and memory clock, power limit, temperature limit and fan, with presets.
   New settings go back by themselves after 20 seconds unless you press *Keep*; after a crash nothing is set at the start; nothing is stored in
   the card. Needs administrator rights. Voltage isn't touched. Close other overclocking programs first.
   With the address of a Li'Server streaming page, presets can be shared: everybody with the same card sees them under *On the server* and can put
   their own there (*Save as…*). Only the preset's name, its numbers, the card's model and the name you choose are sent.
-- **Taskbar looks** – right-click → *Look*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
+- **Taskbar looks** – right-click → *Look → Style*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
+
+## Menus
+Right-click a widget. Every widget's menu has the same order: what you can do with it, what it shows, *Look*, *Position*, *Lock position* and *Hide this widget*;
+then the same four lines everywhere: *Other widgets* (a tick: it is on, and its whole menu is in there; no tick: a click switches it on), *Tools* (*Overclock…*,
+*Always on top*), *Program and updates*, and *Quit*. The recycle bin and the streaming button have only their one or two actions there, and the rest under *Menu*.
+The tray icon lists all the widgets.
 
 ## Device apps
 Click a device in the battery widget to open its maker's app: Logitech G HUB (Logi Options+ for MX devices), Razer Synapse,
@@ -67,7 +74,7 @@ The usual install folder is checked first, then every installed app (Store apps 
 choice is remembered for that device and its maker. Right-click a device → *Choose app…* to change it.
 
 ## Desktop
-- One theme for all widgets (Theme → *Same theme for all widgets* to switch it off and style each one on its own).
+- One theme for all widgets (Look → Theme → *Same theme for all widgets* to switch it off and style each one on its own).
 - Drag anywhere on a widget; right-click anywhere on it for its menu. Widgets snap together (and to the screen edge)
   and then move as one; **Alt + drag** moves a single widget away. **Shift + drag** reorders the values inside one.
 - Look → *Blend with the wallpaper (frosted glass)*: the wallpaper behind the widget, blurred and tinted.

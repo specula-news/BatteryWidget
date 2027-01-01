@@ -235,7 +235,7 @@ namespace BatteryWidget
 
         void RefreshList(string select)
         {
-            _order.Text = Limit < int.MaxValue ? $"The taskbar shows the first {Limit}. More: right-click it → Look." : "Drag to change the order. Pick one to edit it.";
+            _order.Text = Limit < int.MaxValue ? $"The taskbar shows the first {Limit}. More: right-click it → Show on the taskbar." : "Drag to change the order. Pick one to edit it.";
             _busy = true;
             _list.Items.Clear();
             var items = W.Items;

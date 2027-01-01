@@ -298,7 +298,7 @@ namespace BatteryWidget
             bool missing = Tiles.Any(t => !t.Online && t.Key.StartsWith("lhm:"));
             if (!missing || st.Contains("starting")) return;
             _hinted = true;
-            if (st.Contains("no admin")) Suite.Notify("CPU temperature needs administrator rights: right-click → Run as administrator (CPU temperatures).", true, "System monitor");
+            if (st.Contains("no admin")) Suite.Notify("CPU temperature needs administrator rights: right-click → Program and updates → Run as administrator.", true, "System monitor");
             else if (st.Contains("PawnIO")) Suite.Notify("CPU temperature needs the free PawnIO driver: right-click → Choose what to show… → Install PawnIO.", true, "System monitor");
             else if (st.Contains("not responding")) Suite.Notify("PawnIO is installed but not answering yet – restart Windows once.", true, "System monitor");
         }
@@ -887,99 +887,56 @@ namespace BatteryWidget
         public override float VisualInset => _geo == "card" ? _cardM : 0;
         public override float VisualRadius => _geo == "card" ? 18 * S : _radius;
 
-        public override void FillMenu(ContextMenuStrip menu, bool common)
+        // ---- the menu ----------------------------------------------------------------------------------------
+        protected override void Change(string key, object value) => Set(key, value);
+        protected override Action AccentPicker => () => Pick("accent", Pal.Accent);
+        protected override bool CanFloat => true;
+        protected override string Sortable => "a value";
+
+        protected override void Shows(ToolStripItemCollection it, Theme t)
         {
-            var t = MenuTheme; var it = menu.Items;
-            Menus.Item(it, "System monitor", null, null, false);
-            Menus.Sep(it);
             Menus.Item(it, "Choose what to show…", OpenPicker);
-            Menus.Sep(it);
-            var mode = Menus.Sub(it, "Show as", t);
-            Menus.Item(mode.DropDownItems, "Desktop widget", () => SetMode("desktop"), !TaskbarMode);
-            Menus.Item(mode.DropDownItems, "On the taskbar", () => SetMode("taskbar"), TaskbarMode);
-            var th = Menus.Sub(it, "Theme", t);
-            foreach (var name in Themes.All.Keys) { string n = name; Menus.Item(th.DropDownItems, n == "Auto" ? "Auto (follow Windows)" : n, () => Set("theme", n), C.Str("theme", "Twilight") == n); }
-            Suite?.LinkItem(th.DropDownItems);
-            Menus.Item(th.DropDownItems, "Custom accent color…", () => Pick("accent", Pal.Accent));
-            if (!string.IsNullOrEmpty(C.Str("accent", ""))) Menus.Item(th.DropDownItems, "Reset accent color", () => Set("accent", null));
-            var ring = Menus.Sub(th.DropDownItems, "Ring color", t);
-            string rm = C.Str("ring_mode", "level");
-            Menus.Item(ring.DropDownItems, "By level (green / yellow / red)", () => Set("ring_mode", "level"), rm == "level");
-            Menus.Item(ring.DropDownItems, "Accent color", () => Set("ring_mode", "accent"), rm == "accent");
-            Menus.Item(ring.DropDownItems, "Custom color…", () => { if (Pick("ring_color", Theme.C(C.Str("ring_color", "#FF8A3D")))) Set("ring_mode", "custom"); }, rm == "custom", true, Draw.Swatch(Theme.C(C.Str("ring_color", "#FF8A3D"))));
-            Menus.Sep(ring.DropDownItems);
-            Menus.Item(ring.DropDownItems, "Critical values are always red", null, null, false);
-            var look = Menus.Sub(it, "Look", t); var li = look.DropDownItems;
-            string style = C.Str("style", "card");
+            if (TaskbarMode) { var mx = Menus.Sub(it, "Show on the taskbar", t).DropDownItems; foreach (var n0 in new[] { 0, 4, 6, 8, 12 }) { int n = n0; Menus.Item(mx, n == 0 ? "Everything you chose" : $"First {n} values", () => Set("tb_max", n), C.Int("tb_max", 0) == n); } }
+            var upd = Menus.Sub(it, "Check every", t).DropDownItems;
+            foreach (var p in new[] { new[] { "500", "half second" }, new[] { "1000", "second" }, new[] { "2000", "2 seconds" }, new[] { "5000", "5 seconds" } })
+            { int v = int.Parse(p[0]); Menus.Item(upd, p[1], () => { C["interval_ms"] = v; Save(); RefreshNow(); }, C.Int("interval_ms", 1000) == v); }
+        }
+
+        protected override void Styles(ToolStripItemCollection li, Theme t)
+        {
             if (TaskbarMode)
             {
                 string tbs = C.Str("tb_style", "icons");
-                Menus.Item(li, "Icons and values (compact)", () => Set("tb_style", "icons"), tbs == "icons");
-                Menus.Item(li, "Labels and values", () => Set("tb_style", "labels"), tbs == "labels");
-                Menus.Item(li, "Compact rings", () => Set("tb_style", "ringsc"), tbs == "ringsc");
-                Menus.Item(li, "Rings with labels", () => Set("tb_style", "rings"), tbs == "rings");
-                var mx = Menus.Sub(li, "Show on the taskbar", t);
-                foreach (var n0 in new[] { 0, 4, 6, 8, 12 }) { int n = n0; Menus.Item(mx.DropDownItems, n == 0 ? "Everything you chose" : $"First {n} values", () => Set("tb_max", n), C.Int("tb_max", 0) == n); }
-                Menus.Item(li, "Drag a value to move it · the handle moves the widget", null, null, false);
+                foreach (var x0 in new[] { new[] { "icons", "Icons and values (compact)" }, new[] { "labels", "Labels and values" }, new[] { "ringsc", "Compact rings" }, new[] { "rings", "Rings with labels" } }) { var x = x0; Menus.Item(li, x[1], () => Set("tb_style", x[0]), tbs == x[0]); }
+                if (tbs != "rings") { bool two = C.Int("tb_rows", 1) == 2; Menus.Sep(li); Menus.Item(li, "In two rows", () => Set("tb_rows", two ? 1 : 2), two); }
+                return;
             }
-            else
-            {
-                Menus.Item(li, "Card (CPU panel, history, network, memory)", () => Set("style", "card"), style == "card");
-                Menus.Item(li, "Rings (icon, value, label)", () => Set("style", "rings"), style == "rings");
-                Menus.Item(li, "Text (label and value)", () => Set("style", "text"), style == "text");
-                Menus.Item(li, "Minimal (just the numbers)", () => { C["background"] = false; Set("style", "minimal"); }, style == "minimal");
-                Menus.Item(li, "Lines (number with a thin bar)", () => Set("style", "lines"), style == "lines");
-                Menus.Item(li, "Tiles (big numbers in a grid)", () => Set("style", "tiles"), style == "tiles");
-            }
-            Menus.Sep(li);
-            if (!TaskbarMode && style != "card")
-            {
-                int cols = C.Int("columns");
-                if (style != "minimal" && style != "lines") foreach (var p in new[] { new[] { "0", "One row" }, new[] { "1", "One column" }, new[] { "2", "Grid – 2 columns" }, new[] { "3", "Grid – 3 columns" }, new[] { "4", "Grid – 4 columns" } })
-                { int v = int.Parse(p[0]); Menus.Item(li, p[1], () => Set("columns", v), cols == v); }
-                Menus.Sep(li);
-                Menus.Item(li, "Background", () => Set("background", !C.Bool("background", true)), C.Bool("background", true));
-            }
-            else if (TaskbarMode)
-            {
-                if (C.Str("tb_style", "icons") != "rings") Menus.Item(li, "Two rows", () => Set("tb_rows", C.Int("tb_rows", 1) == 2 ? 1 : 2), C.Int("tb_rows", 1) == 2);
-                Menus.Item(li, "Background", () => Set("tb_background", !C.Bool("tb_background")), C.Bool("tb_background"));
-            }
-            if (!TaskbarMode) Menus.Item(li, "Blend with the wallpaper (frosted glass)", () => Set("blend", !C.Bool("blend")), C.Bool("blend"));
-            if (TaskbarMode || style != "card") Menus.Item(li, "Labels", () => Set("show_labels", !C.Bool("show_labels", true)), C.Bool("show_labels", true));
-            var size = Menus.Sub(li, "Size", t);
-            foreach (var v0 in new[] { 0.8, 0.9, 1.0, 1.15, 1.3, 1.5 }) { double v = v0; Menus.Item(size.DropDownItems, Math.Round(v * 100) + "%", () => Set("scale", v), Math.Abs(C.Num("scale", 1) - v) < 0.01); }
-            var op = Menus.Sub(li, "Opacity", t);
-            foreach (var v0 in new[] { 1.0, 0.9, 0.8, 0.7, 0.6 }) { double v = v0; Menus.Item(op.DropDownItems, Math.Round(v * 100) + "%", () => { C["opacity"] = v; Save(); ApplyOpacity(); }, Math.Abs(C.Num("opacity", 1) - v) < 0.01); }
-            var pos = Menus.Sub(it, "Position", t); var pi = pos.DropDownItems;
-            if (TaskbarMode)
-            {
-                Menus.Item(pi, "Drag the handle (the line) to move it", null, null, false);
-                Menus.Item(pi, "Shift + drag a value to change the order", null, null, false);
-                Menus.Sep(pi);
-                Menus.Item(pi, "Inside the taskbar (recommended)", () => { if (!C.Bool("tb_embed", true)) { C["tb_embed"] = true; Save(); Suite?.RestartAll(); } }, C.Bool("tb_embed", true));
-                Menus.Item(pi, "Floating above the taskbar", () => { if (C.Bool("tb_embed", true)) { C["tb_embed"] = false; C["tb_again"] = 1; Save(); Suite?.RestartAll(); } }, !C.Bool("tb_embed", true));
-                Menus.Sep(pi);
-                Menus.Item(pi, "Move to the default spot", ResetTaskbarSpot);
-                CrossItems(pi);
-            }
-            else
-            {
-                Menus.Item(pi, "Drag anywhere to move · widgets snap together", null, null, false);
-                Menus.Item(pi, "Alt + drag moves one on its own · Shift + drag reorders", null, null, false);
-                Menus.Sep(pi);
-                foreach (var p in new[] { new[] { "wallpaper", "Part of the wallpaper (behind desktop icons)" }, new[] { "bottom", "On the desktop (behind windows)" }, new[] { "normal", "Normal" }, new[] { "top", "Always on top" } })
-                { string k = p[0]; Menus.Item(pi, p[1], () => { C["stacking"] = k; Save(); Suite?.RestartAll(); }, C.Str("stacking", "bottom") == k); }
-            }
-            Menus.Item(pi, "Lock position", () => Set("locked", !C.Bool("locked")), C.Bool("locked"));
-            var upd = Menus.Sub(it, "Update every", t);
-            foreach (var p in new[] { new[] { "500", "0.5 seconds" }, new[] { "1000", "second" }, new[] { "2000", "2 seconds" }, new[] { "5000", "5 seconds" } })
-            { int v = int.Parse(p[0]); Menus.Item(upd.DropDownItems, p[1], () => { C["interval_ms"] = v; Save(); RefreshNow(); }, C.Int("interval_ms", 1000) == v); }
-            Menus.Sep(it);
-            if (common) Suite?.FillCommon(it, t);
+            string style = C.Str("style", "card");
+            foreach (var x0 in new[] { new[] { "card", "Card (CPU panel, history, network, memory)" }, new[] { "rings", "Rings (icon, value, label)" }, new[] { "text", "Text (label and value)" }, new[] { "minimal", "Minimal (just the numbers)" }, new[] { "lines", "Lines (number with a thin bar)" }, new[] { "tiles", "Tiles (big numbers in a grid)" } })
+            { var x = x0; Menus.Item(li, x[1], () => { if (x[0] == "minimal") C["background"] = false; Set("style", x[0]); }, style == x[0]); }
+            if (style == "card" || style == "minimal" || style == "lines") return;
+            int cols = C.Int("columns"); Menus.Sep(li);
+            foreach (var p in new[] { new[] { "0", "One row" }, new[] { "1", "One column" }, new[] { "2", "Grid – 2 columns" }, new[] { "3", "Grid – 3 columns" }, new[] { "4", "Grid – 4 columns" } })
+            { int v = int.Parse(p[0]); Menus.Item(li, p[1], () => Set("columns", v), cols == v); }
         }
 
-        void SetMode(string mode) { if (C.Str("mode", "desktop") == mode) return; C["mode"] = mode; C["tb_offset"] = null; Save(); Suite?.RestartAll(); }
+        protected override void Colors(ToolStripItemCollection it, Theme t)
+        {
+            var ring = Menus.Sub(it, "Ring color", t).DropDownItems; string rm = C.Str("ring_mode", "level");
+            Menus.Item(ring, "By level (green / yellow / red)", () => Set("ring_mode", "level"), rm == "level");
+            Menus.Item(ring, "Accent color", () => Set("ring_mode", "accent"), rm == "accent");
+            Menus.Item(ring, "Custom color…", () => { if (Pick("ring_color", Theme.C(C.Str("ring_color", "#FF8A3D")))) Set("ring_mode", "custom"); }, rm == "custom", true, Draw.Swatch(Theme.C(C.Str("ring_color", "#FF8A3D"))));
+            Menus.Sep(ring);
+            Menus.Item(ring, "Critical values are always red", null, null, false);
+        }
+
+        protected override void Parts(ToolStripItemCollection it, Theme t)
+        {
+            bool card = !TaskbarMode && C.Str("style", "card") == "card";
+            if (!card) Menus.Item(it, "Names", () => Set("show_labels", !C.Bool("show_labels", true)), C.Bool("show_labels", true));
+            Backgrounds(it, !card);
+        }
+
 
         bool Pick(string key, Color cur)
         {

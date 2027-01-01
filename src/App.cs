@@ -73,7 +73,7 @@ namespace BatteryWidget
         }
     }
 
-    public class Suite
+    public partial class Suite
     {
         public readonly Cfg Cfg;                 // the battery widget's settings – also holds the on/off switches
         public BatteryView Battery;
@@ -307,98 +307,6 @@ namespace BatteryWidget
         }
 
         // ---- menus -------------------------------------------------------------------------------------
-        void Switches(ToolStripItemCollection it)
-        {
-            Menus.Item(it, "Battery widget", () => SetBattery(!Cfg.Bool("show_battery", true)), Cfg.Bool("show_battery", true));
-            Menus.Item(it, "System monitor", () => SetSystem(!Cfg.Bool("show_system", true)), Cfg.Bool("show_system", true));
-            Menus.Item(it, "Weather", () => SetWeather(!Cfg.Bool("show_weather", true)), Cfg.Bool("show_weather", true));
-            Menus.Item(it, "Recycle bin", () => SetBin(!BinOn), BinOn);
-            Menus.Item(it, "Streaming", () => SetStream(!StreamOn), StreamOn);
-        }
-
-        void GameItems(ToolStripItemCollection it, Theme t)
-        {
-            Overlay?.Menu(it, t);
-            if (Overclock != null) Menus.Item(it, "Overclock…", OpenOverclock);
-        }
-
-        void UpdateItems(ToolStripItemCollection it, Theme t)
-        {
-            var u = Menus.Sub(it, "Updates", t);
-            Menus.Item(u.DropDownItems, "Check for updates now", () => CheckUpdates(true));
-            Menus.Item(u.DropDownItems, "Check quietly at every start", () => { Cfg["update_check"] = !Cfg.Bool("update_check", true); Cfg.Save(); }, Cfg.Bool("update_check", true));
-            Menus.Item(u.DropDownItems, "Set update source…", SetUpdateSource);
-            string repo = Updater.Repo(Cfg);
-            Menus.Item(u.DropDownItems, "You have " + Program.Version + (repo != "" ? " · from github.com/" + repo : " · no update source yet"), null, null, false);
-        }
-
-        public void FillCommon(ToolStripItemCollection it, Theme t)
-        {
-            var w = Menus.Sub(it, "Widgets", t);
-            Switches(w.DropDownItems);
-            Pin?.Menu(it, t);
-            GameItems(it, t);
-            UpdateItems(it, t);
-            if (Native.OnWindows)
-            {
-                Menus.Item(it, "Run as administrator (CPU temperatures)", ToggleAdmin, Cfg.Bool("run_as_admin") && Native.IsAdmin);
-                Menus.Item(it, "Start with Windows", () => ToggleAutostart(), WinUtil.AutostartOn(Program.AppId));
-            }
-            Menus.Item(it, "Quit", QuitAll);
-        }
-
-        public void FillTray(ContextMenuStrip menu)
-        {
-            foreach (var old in menu.Items.Cast<ToolStripItem>().ToList()) old.Dispose();      // also frees the submenus that were opened
-            menu.Items.Clear();
-            var t = Battery.MenuTheme;
-            Menus.Style(menu, t);
-            var it = menu.Items;
-            Menus.Item(it, $"Battery Widget {Program.Version}", null, null, false);
-            Menus.Sep(it);
-            Switches(it);
-            Menus.Sep(it);
-            if (Cfg.Bool("show_battery", true))
-            {
-                var b = Menus.Sub(it, "Battery widget", t);
-                var tmp = new ContextMenuStrip(); Battery.FillMenu(tmp, false);
-                foreach (var x in tmp.Items.Cast<ToolStripItem>().ToList()) b.DropDownItems.Add(x);
-            }
-            if (Weather != null)
-            {
-                var wm = Menus.Sub(it, "Weather", t);
-                var tmpw = new ContextMenuStrip(); Weather.FillMenu(tmpw, false);
-                foreach (var x in tmpw.Items.Cast<ToolStripItem>().ToList()) wm.DropDownItems.Add(x);
-            }
-            if (Bin != null)
-            {
-                var bm = Menus.Sub(it, "Recycle bin", t);
-                var tmpb = new ContextMenuStrip(); Bin.FillMenu(tmpb, false);
-                foreach (var x in tmpb.Items.Cast<ToolStripItem>().ToList()) bm.DropDownItems.Add(x);
-            }
-            if (Stream != null)
-            {
-                var sm = Menus.Sub(it, "Streaming", t);
-                var tmps = new ContextMenuStrip(); Stream.FillMenu(tmps, false);
-                foreach (var x in tmps.Items.Cast<ToolStripItem>().ToList()) sm.DropDownItems.Add(x);
-            }
-            if (System != null)
-            {
-                var s = Menus.Sub(it, "System monitor", t);
-                var tmp = new ContextMenuStrip(); System.FillMenu(tmp, false);
-                foreach (var x in tmp.Items.Cast<ToolStripItem>().ToList()) s.DropDownItems.Add(x);
-            }
-            Menus.Sep(it);
-            Pin?.Menu(it, t);
-            GameItems(it, t);
-            UpdateItems(it, t);
-            if (Native.OnWindows)
-            {
-                Menus.Item(it, "Run as administrator (CPU temperatures)", ToggleAdmin, Cfg.Bool("run_as_admin") && Native.IsAdmin);
-                Menus.Item(it, "Start with Windows", () => ToggleAutostart(), WinUtil.AutostartOn(Program.AppId));
-            }
-            Menus.Item(it, "Quit", QuitAll);
-        }
 
         public void Notify(string msg, bool warn, string title = "Battery Widget")
         {
@@ -425,7 +333,6 @@ namespace BatteryWidget
         }
         public void LinkItem(ToolStripItemCollection it)
         {
-            Menus.Sep(it);
             Menus.Item(it, "Same theme for all widgets", () =>
             {
                 Cfg["link_themes"] = !Cfg.Bool("link_themes", true); Cfg.Save();

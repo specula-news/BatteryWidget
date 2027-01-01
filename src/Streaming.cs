@@ -214,32 +214,36 @@ namespace BatteryWidget
         }
 
         // ---- menu ----------------------------------------------------------------------------------
-        protected override void Settings(ToolStripItemCollection it, Theme t) => LookMenus(it, t, null, "Show who is streaming");
+        // ---- the menu ------------------------------------------------------------------------------
+        protected override string LabelsText => "Who is streaming";
         /// <summary>A right-click on the button: start or stop, and the menu with everything else.</summary>
         public override void FillMenu(ContextMenuStrip menu, bool common)
         {
-            var t = MenuTheme; var it = menu.Items;
-            if (!common) { Everything(it, t, true); Menus.Sep(it); Settings(it, t); return; }
+            if (!common) { base.FillMenu(menu, false); return; }
+            StartStop(menu.Items); MenuSub(menu.Items, MenuTheme);
+        }
+        void StartStop(ToolStripItemCollection it)
+        {
             if (_link == null) Menus.Item(it, "Set up streaming…", SetUp);
             else if (_stopping) Menus.Item(it, "Stopping…", null, null, false);
             else if (Live) Menus.Item(it, "Stop stream", StopLive);
             else Menus.Item(it, "Start stream", () => OpenPage(true));
-            MenuSub(it, t, m => { Everything(m, t, false); Menus.Item(m, "Hide this button", () => Suite?.SetStream(false)); });
         }
-        void Everything(ToolStripItemCollection it, Theme t, bool start)
+        protected override void Actions(ToolStripItemCollection it, Theme t)
         {
-            if (_link == null) { if (start) Menus.Item(it, "Set up streaming…", SetUp); return; }
-            Menus.Item(it, _problem != null && !_online ? "Not connected: " + _problem : Live ? "You are streaming" : _othersLive.Count > 0 ? "Streaming now: " + string.Join(", ", _othersLive) : _others.Count > 0 ? "Here: " + string.Join(", ", _others) : "Nobody else is here", null, null, false);
-            Menus.Sep(it);
-            if (start) { if (Live) Menus.Item(it, "Stop stream", StopLive, null, !_stopping); else Menus.Item(it, "Start stream", () => OpenPage(true)); }
+            if (_link != null) Menus.Item(it, _problem != null && !_online ? "Not connected: " + _problem : Live ? "You are streaming" : _othersLive.Count > 0 ? "Streaming now: " + string.Join(", ", _othersLive) : _others.Count > 0 ? "Here: " + string.Join(", ", _others) : "Nobody else is here", null, null, false);
+            if (!Brief) StartStop(it); if (_link == null) return;
             Menus.Item(it, "Open the page", () => OpenPage(false));
             Menus.Item(it, "Stream to YouTube", OpenStudio);
             Menus.Item(it, "Write a message…", () => { Pop(true); Seen(); });
             Menus.Item(it, "Copy the address", () => { try { Clipboard.SetText(_link.Base); Toast.Show("stream", "Address copied", "Everybody who opens it can watch and write.", MenuTheme, 4500); } catch { } });
-            Menus.Sep(it);
+        }
+        protected override void Shows(ToolStripItemCollection it, Theme t)
+        {
+            if (_link == null) return;
             Menus.Item(it, "Pop up when somebody writes", () => Set("popups", !C.Bool("popups", true)), C.Bool("popups", true));
-            BrowserMenu(it, t);
             Menus.Item(it, "Remove the browser's sharing bar", () => { Set("hide_bar", !C.Bool("hide_bar", true)); Bar(); }, C.Bool("hide_bar", true));
+            BrowserMenu(it, t);
             Menus.Item(it, "Address, name and browser…", SetUp);
         }
 

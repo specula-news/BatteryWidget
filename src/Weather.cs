@@ -521,58 +521,39 @@ namespace BatteryWidget
             _again = _busy; Save(); _fetched = DateTime.MinValue; Data = null; Relayout(); RefreshNow();
         }
 
-        public override void FillMenu(ContextMenuStrip menu, bool common)
+        // ---- the menu ----------------------------------------------------------------------------------------
+        protected override void Change(string key, object value) => Set(key, value);
+
+        protected override void Actions(ToolStripItemCollection it, Theme t)
         {
-            var t = MenuTheme; var it = menu.Items;
-            Menus.Item(it, "Weather", null, null, false);
-            Menus.Sep(it);
             Menus.Item(it, "Forecast for the next days…", ShowDetail);
             Menus.Item(it, "Refresh now", () => { _fetched = DateTime.MinValue; RefreshNow(); });
-            Menus.Sep(it);
-            var loc = Menus.Sub(it, "Location", t);
-            bool auto = C.Str("loc_mode", "auto") == "auto";
-            Menus.Item(loc.DropDownItems, "Automatic" + (auto && C.Str("place", "") != "" ? " – " + C.Str("place") : ""), () => SetPlace(null), auto);
-            Menus.Item(loc.DropDownItems, (!auto ? C.Str("place") + " – " : "") + "Set location…", () => new LocationForm(this).ShowDialog(), !auto);
-            var units = Menus.Sub(it, "Units", t);
-            Menus.Item(units.DropDownItems, "Celsius (°C)", () => Set("fahrenheit", false, true), !C.Bool("fahrenheit"));
-            Menus.Item(units.DropDownItems, "Fahrenheit (°F)", () => Set("fahrenheit", true, true), C.Bool("fahrenheit"));
-            Menus.Sep(units.DropDownItems);
+        }
+
+        protected override void Shows(ToolStripItemCollection it, Theme t)
+        {
+            var loc = Menus.Sub(it, "Location", t).DropDownItems; bool auto = C.Str("loc_mode", "auto") == "auto";
+            Menus.Item(loc, "Automatic" + (auto && C.Str("place", "") != "" ? " – " + C.Str("place") : ""), () => SetPlace(null), auto);
+            Menus.Item(loc, (!auto ? C.Str("place") + " – " : "") + "Set location…", () => new LocationForm(this).ShowDialog(), !auto);
+            var units = Menus.Sub(it, "Units", t).DropDownItems;
+            Menus.Item(units, "Celsius (°C)", () => Set("fahrenheit", false, true), !C.Bool("fahrenheit"));
+            Menus.Item(units, "Fahrenheit (°F)", () => Set("fahrenheit", true, true), C.Bool("fahrenheit"));
+            Menus.Sep(units);
             foreach (var p in new[] { new[] { "ms", "Wind in m/s" }, new[] { "kmh", "Wind in km/h" }, new[] { "mph", "Wind in mph" } })
-            { string k = p[0]; Menus.Item(units.DropDownItems, p[1], () => Set("wind", k, true), C.Str("wind", "ms") == k); }
-            var upd = Menus.Sub(it, "Update every", t);
-            foreach (var m0 in new[] { 15, 30, 60 }) { int m = m0; Menus.Item(upd.DropDownItems, m + " minutes", () => Set("interval_min", m), C.Int("interval_min", 30) == m); }
-            Menus.Sep(it);
-            var mode = Menus.Sub(it, "Show as", t);
-            Menus.Item(mode.DropDownItems, "Desktop widget", () => { if (TaskbarMode) { C["mode"] = "desktop"; Save(); Suite?.RestartAll(); } }, !TaskbarMode);
-            Menus.Item(mode.DropDownItems, "On the taskbar", () => { if (!TaskbarMode) { C["mode"] = "taskbar"; C["tb_offset"] = null; Save(); Suite?.RestartAll(); } }, TaskbarMode);
-            var th = Menus.Sub(it, "Theme", t);
-            foreach (var name in Themes.All.Keys) { string n = name; Menus.Item(th.DropDownItems, n == "Auto" ? "Auto (follow Windows)" : n, () => Set("theme", n), C.Str("theme", "Twilight") == n); }
-            Suite?.LinkItem(th.DropDownItems);
-            var look = Menus.Sub(it, "Look", t);
-            if (!TaskbarMode)
-            {
-                Menus.Item(look.DropDownItems, "Card (now, today, tomorrow)", () => Set("style", "card"), C.Str("style", "card") == "card");
-                Menus.Item(look.DropDownItems, "Compact (one line)", () => Set("style", "compact"), C.Str("style", "card") == "compact");
-                Menus.Item(look.DropDownItems, "Blend with the wallpaper (frosted glass)", () => Set("blend", !C.Bool("blend")), C.Bool("blend"));
-            }
-            else Menus.Item(look.DropDownItems, "Today's high and low", () => Set("show_labels", !C.Bool("show_labels", true)), C.Bool("show_labels", true));
-            Menus.Sep(look.DropDownItems);
-            var size = Menus.Sub(look.DropDownItems, "Size", t);
-            foreach (var v0 in new[] { 0.8, 0.9, 1.0, 1.15, 1.3, 1.5 }) { double v = v0; Menus.Item(size.DropDownItems, Math.Round(v * 100) + "%", () => Set("scale", v), Math.Abs(C.Num("scale", 1) - v) < 0.01); }
-            var op = Menus.Sub(look.DropDownItems, "Opacity", t);
-            foreach (var v0 in new[] { 1.0, 0.9, 0.8, 0.7, 0.6 }) { double v = v0; Menus.Item(op.DropDownItems, Math.Round(v * 100) + "%", () => { C["opacity"] = v; Save(); ApplyOpacity(); }, Math.Abs(C.Num("opacity", 1) - v) < 0.01); }
-            var pos = Menus.Sub(it, "Position", t);
-            if (TaskbarMode)
-            {
-                Menus.Item(pos.DropDownItems, "Drag the handle (the line) to move it", null, null, false);
-                Menus.Item(pos.DropDownItems, "Move to the default spot", ResetTaskbarSpot);
-                CrossItems(pos.DropDownItems);
-            }
-            else foreach (var p in new[] { new[] { "wallpaper", "Part of the wallpaper (behind desktop icons)" }, new[] { "bottom", "On the desktop (behind windows)" }, new[] { "normal", "Normal" }, new[] { "top", "Always on top" } })
-                { string k = p[0]; Menus.Item(pos.DropDownItems, p[1], () => { C["stacking"] = k; Save(); Suite?.RestartAll(); }, C.Str("stacking", "bottom") == k); }
-            Menus.Item(pos.DropDownItems, "Lock position", () => Set("locked", !C.Bool("locked")), C.Bool("locked"));
-            Menus.Sep(it);
-            if (common) Suite?.FillCommon(it, t);
+            { string k = p[0]; Menus.Item(units, p[1], () => Set("wind", k, true), C.Str("wind", "ms") == k); }
+            var upd = Menus.Sub(it, "Check every", t).DropDownItems;
+            foreach (var m0 in new[] { 15, 30, 60 }) { int m = m0; Menus.Item(upd, m + " minutes", () => Set("interval_min", m), C.Int("interval_min", 30) == m); }
+        }
+
+        protected override void Styles(ToolStripItemCollection it, Theme t)
+        {
+            if (TaskbarMode) return; string s = C.Str("style", "card");
+            Menus.Item(it, "Card (now, today, tomorrow)", () => Set("style", "card"), s == "card"); Menus.Item(it, "Compact (one line)", () => Set("style", "compact"), s == "compact");
+        }
+
+        protected override void Parts(ToolStripItemCollection it, Theme t)
+        {
+            if (TaskbarMode) Menus.Item(it, "Today's high and low", () => Set("show_labels", !C.Bool("show_labels", true)), C.Bool("show_labels", true)); else Backgrounds(it, false);
         }
 
         public override void Shutdown() { _timer.Stop(); if (_detail != null && !_detail.IsDisposed) _detail.Close(); base.Shutdown(); }
