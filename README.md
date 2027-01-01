@@ -43,7 +43,7 @@ earlier (Python) version.
   and the graphics card, memory and frames per second over a game, and only there. Six designs, each with the
   same settings: lines, values, place, size, colors, plate, and your own names for the lines. It is a window of its own on top of the game:
   nothing goes into the game, and clicks go through it.
-  Six places, or anywhere: *Move it with the mouse…* puts a frame around it; drag it, then press *Done*. It can be on another screen too. It stays when you click
+  Six places, or anywhere: *Move it with the mouse…* puts a frame around it; drag it, right-click it for its style, colors and size, then press *Done*. It can be on another screen too. It stays when you click
   outside the game, as long as the game can be seen there; off: *Games → Keep it when I click outside the game*. Frames per second (counted by Windows' event tracing) and the processor's temperature
   need administrator rights. Games that use the old exclusive full screen can hide it: choose *borderless* there.
 - **Overclock** (right-click → *Tools → Overclock…*, NVIDIA cards) – core and memory clock, power limit, temperature limit and fan, with presets.
