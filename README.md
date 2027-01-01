@@ -51,12 +51,17 @@ earlier (Python) version.
   the card. Needs administrator rights. Voltage isn't touched. Close other overclocking programs first.
   With the address of a Li'Server streaming page, presets can be shared: everybody with the same card sees them under *On the server* and can put
   their own there (*Save as…*). Only the preset's name, its numbers, the card's model and the name you choose are sent.
+- **Cloud settings** (right-click → *Tools → Cloud settings…*, with the address of a Li'Server streaming page) – whole sets of settings that everybody can load:
+  put yours there under your name, or pick somebody else's from the list, with a picture of each. Your own settings are kept until you press *Keep these*: *Go back to mine* puts them
+  back. The system monitor looks for the same kind of sensors on your PC and says what isn't there. An overclock can go along; it is never set without a question that
+  names the graphics card it was made for and yours, and then it is tried for 20 seconds as always. What goes along: which widgets are on, their look and size, what the system
+  monitor shows, the overlay, and the name you choose. Not your devices, your place, the address of your stream or where the widgets lie.
 - **Taskbar looks** – right-click → *Look → Style*: rings, a line under the icon, battery, filled icon, two rows, segments, lowest first,
   capsules or upright gauges.
 
 ## Menus
 Right-click a widget. Every widget's menu has the same order: what you can do with it, what it shows, *Look*, *Position*, *Lock position* and *Hide this widget*;
-then the same four lines everywhere: *Other widgets* (a tick: it is on, and its whole menu is in there; no tick: a click switches it on), *Tools* (*Overclock…*,
+then the same four lines everywhere: *Other widgets* (a tick: it is on, and its whole menu is in there; no tick: a click switches it on), *Tools* (*Cloud settings…*, *Overclock…*,
 *Always on top*), *Program and updates*, and *Quit*. The recycle bin and the streaming button have only their one or two actions there, and the rest under *Menu*.
 The tray icon lists all the widgets.
 

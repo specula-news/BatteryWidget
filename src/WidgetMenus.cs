@@ -130,7 +130,7 @@ namespace BatteryWidget
         public void FillCommon(ToolStripItemCollection it, Theme t, WidgetWindow from)
         {
             if (from != null) Menus.Lazy(it, "Other widgets", t, x => WidgetList(x, t, from));
-            Menus.Lazy(it, "Tools", t, x => { if (Overclock != null) Menus.Item(x, "Overclock…", OpenOverclock); Pin?.Menu(x, t); });
+            Menus.Lazy(it, "Tools", t, x => { if (Overclock != null) { Menus.Item(x, "Cloud settings…", OpenCloud); Menus.Item(x, "Overclock…", OpenOverclock); } Pin?.Menu(x, t); });
             Menus.Lazy(it, "Program and updates", t, x => ProgramItems(x, t));
             Menus.Item(it, "Quit", QuitAll);
         }

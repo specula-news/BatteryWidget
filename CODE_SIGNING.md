@@ -27,6 +27,8 @@ The program connects to the following services. Each one is listed with what it 
 | Weather widget, every 15–60 minutes | [Open-Meteo](https://open-meteo.com) | The latitude and longitude of the chosen place | Switch the weather widget off (*Widgets → Weather*) |
 | Weather widget, automatic location | Windows' location service; if unavailable, ipwho.is | Your IP address (ipwho.is) to find your approximate location | Right-click the weather → *Location → Set location…* (no IP lookup), or switch the weather widget off |
 | When you search for a place | Open-Meteo geocoding | The text you type | Don't search; or switch the weather widget off |
+| Only when you share: an overclock preset, or *Put mine here* under *Tools → Cloud settings…* | The server of the streaming page whose address you filled in | The name you choose and the numbers or settings themselves, encrypted; never your devices or your place | Don't share; *Remove* takes yours away |
+| When *Overclock…* or *Cloud settings…* is open and a streaming page's address is filled in | The same server | Your IP address and a standard web request for the list | Don't open them, or leave the address empty |
 | Only when you click *Install PawnIO…* | GitHub (namazso/PawnIO.Setup releases) | Your IP address; the official installer is downloaded and checksum-checked | Don't click it |
 | Only when you click a device | The maker's app or web page you chose (e.g. Keychron Launcher) | Whatever that app or web page receives | Don't click devices |
 

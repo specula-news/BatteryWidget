@@ -59,6 +59,7 @@ namespace BatteryWidget
             Updater.CleanUp();                                         // the previous exe after an update
             var suite = new Suite(cfg, demo);
             suite.Start();
+            if (args.Contains("--cloud")) WidgetWindow.Later(1000, suite.OpenCloud);
             if (args.Contains("--overclock")) WidgetWindow.Later(1200, suite.OpenOverclock);
             if (args.Contains("--updated")) WidgetWindow.Later(1500, () => Toast.Show("up", "Updated to " + Version, "Battery Widget is up to date.", suite.Battery.MenuTheme, 4500));
             Application.Run();
@@ -126,9 +127,7 @@ namespace BatteryWidget
         /// <summary>The server that keeps the shared presets: the streaming page's. null: no address is known.</summary>
         PresetServer Presets()
         {
-            var sc = StreamSettings(); var l = StreamLink.Parse(sc.Str("link") != "" ? sc.Str("link") : Cfg.Str("from")); if (l == null) return null;
-            string dev = sc.Str("dev") != "" ? sc.Str("dev") : Overclock.C.Str("dev"); if (dev == "") { Overclock.C["dev"] = dev = Guid.NewGuid().ToString("N").Substring(0, 16); Overclock.C.Save(); }
-            return new PresetServer(l, dev);
+            string dev; var l = Room(out dev); return l == null ? null : new PresetServer(l, dev);
         }
 
         // ---- the graphics card ------------------------------------------------------------------------------

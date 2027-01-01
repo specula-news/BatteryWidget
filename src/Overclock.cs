@@ -98,6 +98,22 @@ namespace BatteryWidget
             lock (Lock) { if (Trial == null) return ""; Trial = null; string no = Card.Apply(_before); C["trial"] = null; C.Save(); return no; }
         }
 
+        /// <summary>From somebody's shared settings, and wanted: the window tries it. After ten minutes it is forgotten, so that it never comes as a surprise.</summary>
+        public Tune Wanted
+        {
+            get { var at = C.NumOrNull("wanted_at"); return at != null && Math.Abs((DateTime.UtcNow - new DateTime(2020, 1, 1)).TotalSeconds - at.Value) < 600 ? Tune.Load(C["wanted"]) : null; }
+            set { C["wanted"] = value?.Save(); C["wanted_at"] = value == null ? null : (object)Math.Round((DateTime.UtcNow - new DateTime(2020, 1, 1)).TotalSeconds); C.Save(); }
+        }
+        /// <summary>Puts back what was kept before somebody's overclock was (null: nothing). "" or what didn't work.</summary>
+        public string Return(Tune was)
+        {
+            lock (Lock)
+            {
+                if (Trial != null) Back(); string no = Card.Apply(was ?? Standard); if (no != "") return no;
+                C["kept"] = was?.Save(); if (was == null) C["start"] = false; Mark(was != null); C.Save(); return "";
+            }
+        }
+
         // ---- the mark: these settings are on the card since that start of the PC. It is taken away when the PC is shut down as it should be. ----
         void Mark(bool on) => C["mark"] = on ? (object)Math.Round((Booted() - new DateTime(2020, 1, 1)).TotalSeconds) : null;
         bool Marked => C.NumOrNull("mark") != null;
@@ -225,10 +241,13 @@ namespace BatteryWidget
             _note = Lbl("", true); _note.MaximumSize = new Size(548, 0); _note.Margin = new Padding(3, 10, 3, 6); root.Controls.Add(_note);
             var bar = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 0) }; root.Controls.Add(bar);
             _apply = Btn(_may ? "Apply" : "Run as administrator to change it…", true); _keep = Btn("Keep", true); _back = Btn("Go back"); bar.Controls.AddRange(new Control[] { _apply, _keep, _back }); _keep.Visible = _back.Visible = false;
-            _apply.Click += (x, e) => { if (_may) Go(); else { Close(); _suite.EnableAdmin(" --overclock"); } }; _keep.Click += (x, e) => { O.Keep(); Idle(null); Fill(); }; _back.Click += (x, e) => GoBack("The settings from before are on the card again.");
-            _tick.Tick += (x, e) => Second(); FormClosing += (x, e) => { if (O.Trial != null) O.Back(); _tick.Stop(); };      // closed without "Keep"
-            _server = o.Server(); lock (O.Lock) _now = card.Set(); Show(O.Trial ?? _now); Fill(); Idle(null); _tick.Start();
+            _apply.Click += (x, e) => { if (_may) Go(); else { _later = true; Close(); _suite.EnableAdmin(" --overclock"); } }; _keep.Click += (x, e) => { O.Keep(); Idle(null); Fill(); }; _back.Click += (x, e) => GoBack("The settings from before are on the card again.");
+            _tick.Tick += (x, e) => Second(); FormClosing += (x, e) => { if (O.Trial != null) O.Back(); if (_wanted != null && !_later) Wish(null); _tick.Stop(); };      // closed without "Keep"
+            _server = o.Server(); lock (O.Lock) _now = card.Set(); _wanted = O.Wanted; Show(O.Trial ?? (_wanted != null ? O.Fit(_wanted) : _now)); Fill(); Idle(_wanted != null && !_may ? "These are the numbers from the settings you loaded. Setting them needs administrator rights." : null); _tick.Start();
         }
+        /// <summary>From somebody's shared settings, and wanted: tried as soon as the window is there, with the same 20 seconds as always.</summary>
+        Tune _wanted; bool _later;
+        void Wish(Tune t) { _wanted = t; O.Wanted = t; }
 
         CheckBox Tick(string text) => new CheckBox { Text = text, AutoSize = true, ForeColor = ForeColor, BackColor = BgSolid, FlatStyle = FlatStyle.Standard, Margin = new Padding(3, 6, 3, 0) };
 
@@ -326,7 +345,7 @@ namespace BatteryWidget
         void Count() { _note.ForeColor = ForeColor; _note.Text = (_no == "" ? "On the card now. " : "Not everything worked: " + _no + ". ") + "Is the picture fine? It goes back in " + _left + " seconds."; }
         void GoBack(string say) { string no = O.Back(); lock (O.Lock) _now = O.Card.Set(); Show(_now); Fill(); Idle(no == "" ? say : "Going back didn't work completely: " + no); }
 
-        protected override void OnShown(EventArgs e) { base.OnShown(e); _open = true; if (_live == null) return; _row = _presets.Height + (_theirs.Visible ? _theirs.Height : 0) + _where.Height; Second(); Sync(); }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); _open = true; if (_live == null) return; _row = _presets.Height + (_theirs.Visible ? _theirs.Height : 0) + _where.Height; Second(); Sync(); if (_wanted != null && _may) { Wish(null); if (!Wanted.Same(_now)) Go(); } }
         void Second()
         {
             if (O.Trial == null && ++_since >= 30) Sync();                // somebody may have put a new one there

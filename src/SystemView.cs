@@ -217,6 +217,7 @@ namespace BatteryWidget
         {
             if (Sampler == null) return; var h = new HashSet<string>(Items.Select(i => Cfg.S(i, "key")).Where(k => k != null));
             if (h.Count == 0 && C.Bool("first_run", true)) { h.Add("lhm:/gpu/"); h.Add(LhmSource.Every); }
+            var more = Suite?.AlsoLook; if (more != null) h.UnionWith(more);      // somebody's shared settings are being fitted to this PC
             Sampler.Hub.Shown = _picker != null && !_picker.IsDisposed && _picker.Visible ? null : h;
         }
 
